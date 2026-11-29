@@ -45,48 +45,93 @@ type View = "steps" | "chart" | "follow";
 const SAVE_MS = 500;
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
-export function FlowPage({ taskId, onClose }: { taskId: string; onClose: () => void }) {
+/**
+ * Ways out: the Back button (top left), the browser's or phone's Back
+ * button, and Esc. A linked task's flowchart opened from a step is one
+ * level deeper: Back first returns to the flowchart it came from.
+ */
+export function FlowPage({ taskId, from, onClose }: { taskId: string; from: string; onClose: () => void }) {
   const tasks = useLive((s) => s.store.listTasks(), []);
   // Linked steps open other tasks' flowcharts on top: Back returns.
   const [stack, setStack] = useState<string[]>([taskId]);
   const current = stack.at(-1)!;
   const task = tasks?.find((t) => t.id === current);
-  const back = stack.length > 1 ? tasks?.find((t) => t.id === stack.at(-2)) : undefined;
+  const prev = stack.length > 1 ? tasks?.find((t) => t.id === stack.at(-2)) : undefined;
+
+  // Each level is a browser history entry, so the system Back button steps out.
+  const depth = useRef(0);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => {
+    window.history.pushState({ pmFlow: 1 }, "");
+    depth.current = 1;
+    const onPop = () => {
+      depth.current = Math.max(0, depth.current - 1);
+      setStack((s) => {
+        if (s.length > 1) return s.slice(0, -1);
+        closeRef.current();
+        return s;
+      });
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+  const back = () => {
+    if (depth.current > 0) window.history.back(); // popstate does the rest
+    else if (stack.length > 1) setStack(stack.slice(0, -1));
+    else onClose();
+  };
+  const closeAll = () => {
+    if (depth.current > 0) {
+      const n = depth.current;
+      depth.current = 0;
+      window.history.go(-n);
+    }
+    onClose();
+  };
+  const openTask = (id: string) => {
+    window.history.pushState({ pmFlow: 1 }, "");
+    depth.current++;
+    setStack([...stack, id]);
+  };
+  const closeAllRef = useRef(closeAll);
+  closeAllRef.current = closeAll;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !document.querySelector(".flow-page .modal-backdrop")) onClose();
+      if (e.key === "Escape" && !document.querySelector(".flow-page .modal-backdrop")) closeAllRef.current();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, []);
   useEffect(() => {
     // The page behind does not scroll under the flowchart.
-    const prev = document.body.style.overflow;
+    const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
-      document.body.style.overflow = prev;
+      document.body.style.overflow = prevOverflow;
     };
   }, []);
 
   if (!tasks) return <div className="flow-page" aria-busy="true" />;
+  const backTo = prev ? prev.title : from;
   return (
     <div className="flow-page" role="dialog" aria-modal="true" aria-label={task ? `Flowchart: ${task.title}` : "Flowchart"}>
       <header className="flow-head">
-        {back ? (
-          <button className="ghost small flow-back" onClick={() => setStack(stack.slice(0, -1))} aria-label={`Back to ${back.title}`}>
-            <ChevronLeft /> {back.title}
-          </button>
-        ) : null}
+        <button className="ghost flow-back" onClick={back} aria-label={`Back to ${backTo}`} title="Back (Esc)">
+          <ChevronLeft /> <span>{backTo}</span>
+        </button>
         <h2 className="flow-title">
           <FlowIcon /> <span>{task?.title ?? "Flowchart"}</span>
         </h2>
-        <button className="icon" aria-label="Close flowchart" onClick={onClose}>
-          <XIcon />
-        </button>
+        {prev && (
+          <button className="icon" aria-label={`Close, back to ${from}`} title={`Back to ${from}`} onClick={closeAll}>
+            <XIcon />
+          </button>
+        )}
       </header>
       {task ? (
-        <FlowEditor key={task.id} task={task} tasks={tasks} onOpenTask={(id) => setStack([...stack, id])} />
+        <FlowEditor key={task.id} task={task} tasks={tasks} onOpenTask={openTask} />
       ) : (
         <p className="empty">That task was deleted.</p>
       )}

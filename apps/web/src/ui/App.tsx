@@ -124,7 +124,14 @@ function Shell({ user }: { user: User }) {
             {FEATURE_LIST.map(({ id, View }) => id === tab && <View key={id} navigate={choose} />)}
           </FlowOpener.Provider>
         </FolderNamesProvider>
-        {flowTask && <FlowPage key={flowTask} taskId={flowTask} onClose={() => setFlowTask(null)} />}
+        {flowTask && (
+          <FlowPage
+            key={flowTask}
+            taskId={flowTask}
+            from={FEATURE_LIST.find((f) => f.id === tab)?.label ?? "the list"}
+            onClose={() => setFlowTask(null)}
+          />
+        )}
       </main>
 
       <nav className="tabs tabs-bottom" aria-label="Sections">

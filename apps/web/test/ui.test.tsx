@@ -237,9 +237,20 @@ describe("PWA UI", () => {
     await page.findByRole("heading", { name: "Round 1 of 2 done" });
     await user.click(page.getByRole("button", { name: "Round 2 of 2" }));
 
-    // Closed and opened again (from PRIORITY): it remembers where you stopped.
-    await user.click(page.getByRole("button", { name: "Close flowchart" }));
+    // Back (top left) returns to the tab it was opened from.
+    await user.click(page.getByRole("button", { name: "Back to Tasks" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Flowchart: Report" })).toBeNull());
+    // The browser's / phone's Back button and Esc close it too.
+    await user.dblClick((await screen.findByText("Report")).closest("article")!);
+    await screen.findByRole("dialog", { name: "Flowchart: Report" });
+    window.history.back();
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Flowchart: Report" })).toBeNull());
+    await user.dblClick((await screen.findByText("Report")).closest("article")!);
+    await screen.findByRole("dialog", { name: "Flowchart: Report" });
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Flowchart: Report" })).toBeNull());
+
+    // Opened again from PRIORITY: it remembers where you stopped.
     await user.click(nav().getByRole("button", { name: /Priority/ }));
     const listed2 = (await screen.findAllByText("Report")).map((e) => e.closest("article")).find(Boolean)!;
     // The card shows a small mark: it has a flowchart.

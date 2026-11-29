@@ -2347,9 +2347,15 @@ textarea {
 .flow-back {
   display: inline-flex;
   align-items: center;
+  gap: 0.15rem;
+  flex: none;
   max-width: 40%;
-  overflow: hidden;
+  padding: 0.4rem 0.75rem 0.4rem 0.45rem;
+  font-weight: 600;
   white-space: nowrap;
+}
+.flow-back span {
+  overflow: hidden;
   text-overflow: ellipsis;
 }
 .flow-back svg {
