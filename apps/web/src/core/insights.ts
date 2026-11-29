@@ -7,6 +7,7 @@ import {
   uuidv7Time,
   type Day,
   type DeviationSlice,
+  type FoldersOf,
   type LogEntry,
   type PriorityAt,
 } from "@pm/shared";
@@ -45,19 +46,19 @@ export interface LogSlice extends DeviationSlice {
   entry: LogEntry;
 }
 
-export function logSlices(e: LogEntry, history: readonly PriorityAt[]): LogSlice[] {
+export function logSlices(e: LogEntry, history: readonly PriorityAt[], foldersOf?: FoldersOf): LogSlice[] {
   if (e.startMs !== null && e.startMs !== undefined) {
-    return deviationSlices(e.taskTitle, e.startMs, e.startMs + e.seconds * 1000, history).map((s) => ({ ...s, entry: e }));
+    return deviationSlices(e.taskTitle, e.startMs, e.startMs + e.seconds * 1000, history, foldersOf).map((s) => ({ ...s, entry: e }));
   }
   return [];
 }
 
 /** One DEVIATION point per scored slice, at its end. Older logs keep the score stored on them. */
-export function deviationPoints(entries: readonly LogEntry[], history: readonly PriorityAt[]): InsightPoint[] {
+export function deviationPoints(entries: readonly LogEntry[], history: readonly PriorityAt[], foldersOf?: FoldersOf): InsightPoint[] {
   const out = new Map<string, InsightPoint>();
   for (const e of entries) {
     if (e.startMs !== null && e.startMs !== undefined) {
-      for (const s of logSlices(e, history)) {
+      for (const s of logSlices(e, history, foldersOf)) {
         if (s.deviation === null) continue;
         const key = `d:${e.id}:${s.start}`;
         out.set(key, {

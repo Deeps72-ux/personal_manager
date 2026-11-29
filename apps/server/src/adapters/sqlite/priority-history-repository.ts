@@ -9,6 +9,8 @@ const toSnapshot = (r: Row): PrioritySnapshot => ({
   titles: JSON.parse(r.titles as string) as string[],
   ...(r.confirmed === null || r.confirmed === undefined ? {} : { confirmed: Number(r.confirmed) === 1 }),
   ...(r.ranks === null || r.ranks === undefined ? {} : { ranks: JSON.parse(r.ranks as string) as number[] }),
+  ...(r.task_ids === null || r.task_ids === undefined ? {} : { taskIds: JSON.parse(r.task_ids as string) as (string | null)[] }),
+  ...(r.folder_ids === null || r.folder_ids === undefined ? {} : { folderIds: JSON.parse(r.folder_ids as string) as (string | null)[] }),
 });
 
 export class SqlitePriorityHistoryRepository implements PriorityHistoryRepository {
@@ -39,7 +41,9 @@ export class SqlitePriorityHistoryRepository implements PriorityHistoryRepositor
 
   async insert(userId: string, s: PrioritySnapshot) {
     this.db
-      .prepare("INSERT INTO priority_history (user_id, id, at, titles, confirmed, ranks) VALUES (?, ?, ?, ?, ?, ?)")
+      .prepare(
+        "INSERT INTO priority_history (user_id, id, at, titles, confirmed, ranks, task_ids, folder_ids) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      )
       .run(
         userId,
         s.id,
@@ -47,6 +51,8 @@ export class SqlitePriorityHistoryRepository implements PriorityHistoryRepositor
         JSON.stringify(s.titles),
         s.confirmed === true ? 1 : s.confirmed === false ? 0 : null,
         s.ranks ? JSON.stringify(s.ranks) : null,
+        s.taskIds ? JSON.stringify(s.taskIds) : null,
+        s.folderIds ? JSON.stringify(s.folderIds) : null,
       );
   }
 }

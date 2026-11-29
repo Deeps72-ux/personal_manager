@@ -12,11 +12,22 @@ function setup() {
   const store = new MemoryStore();
   let syncRequests = 0;
   const sync = { requestSync: () => void syncRequests++ };
+  const raw = new TaskActions({ store, sync });
+  const priority = new PriorityActions({ store, sync });
   return {
     store,
-    tasks: new TaskActions({ store, sync }),
+    raw,
+    // As the user does: make a task, then "Add to list now" (it goes on top).
+    tasks: {
+      create: async (input: Parameters<TaskActions["create"]>[0]) => {
+        const t = await raw.create(input);
+        await priority.addToList({ kind: "task", id: t.id });
+        return t;
+      },
+      remove: (id: string) => raw.remove(id),
+    },
     folders: new FolderActions({ store, sync }),
-    priority: new PriorityActions({ store, sync }),
+    priority,
     logs: new LogActions({ store, sync }),
     timer: new TimerActions({ store, sync }),
     syncRequests: () => syncRequests,
@@ -25,27 +36,32 @@ function setup() {
 }
 
 describe("TaskActions", () => {
-  it("creates tasks at the top, queues a change and asks for a sync", async () => {
+  it("creates tasks OFF the priority list, queues a change and asks for a sync", async () => {
     const app = setup();
-    await app.tasks.create({ title: "first" });
-    await app.tasks.create({ title: "second", description: "  notes ", dueDate: "2026-11-10" });
-    expect(await app.order()).toEqual(["second", "first"]);
+    await app.raw.create({ title: "first" });
+    await app.raw.create({ title: "second", description: "  notes ", dueDate: "2026-11-10" });
+    expect(await app.order()).toEqual([]);
     const second = (await app.store.listTasks()).find((t) => t.title === "second")!;
     expect(second).toMatchObject({ description: "notes", dueDate: "2026-11-10" });
-    // Nothing is snapshotted until the order is confirmed.
-    expect((await app.store.listOutbox()).map((c) => c.op)).toEqual(["createTask", "createTask"]);
+    expect((await app.store.listOutbox()).map((c) => c).map((c) => [c.op, "rank" in c ? c.rank : undefined])).toEqual([
+      ["createTask", undefined],
+      ["createTask", undefined],
+    ]);
     expect(await app.store.listHistory()).toEqual([]);
     expect(app.syncRequests()).toBe(2);
+    // "Add to list now" puts it on top.
+    await app.priority.addToList({ kind: "task", id: second.id });
+    expect(await app.order()).toEqual(["second"]);
   });
 
   it("a title cannot contain ';' (it ends an activity in a log)", async () => {
     const app = setup();
-    await expect(app.tasks.create({ title: "Read; write" })).rejects.toThrow("';'");
+    await expect(app.raw.create({ title: "Read; write" })).rejects.toThrow("';'");
   });
 
   it("blank optional fields become null", async () => {
     const app = setup();
-    const t = await app.tasks.create({ title: "x", description: "   ", dueDate: "" });
+    const t = await app.raw.create({ title: "x", description: "   ", dueDate: "" });
     expect(t).toMatchObject({ description: null, dueDate: null });
   });
 
@@ -55,8 +71,8 @@ describe("TaskActions", () => {
     [{ title: "ok", dueDate: "2026-02-30" }, "real date"],
   ])("rejects %j", async (input, msg) => {
     const app = setup();
-    await expect(app.tasks.create(input)).rejects.toThrow(ValidationError);
-    await expect(app.tasks.create(input)).rejects.toThrow(msg);
+    await expect(app.raw.create(input)).rejects.toThrow(ValidationError);
+    await expect(app.raw.create(input)).rejects.toThrow(msg);
     expect(await app.store.listOutbox()).toEqual([]);
   });
 
@@ -101,7 +117,7 @@ describe("PriorityActions", () => {
     await app.priority.enqueue(await id("D"), t0 + 1000);
     await app.priority.enqueue(await id("C"), t0 + 2000); // already waiting: unchanged
     const split = splitPriority(await app.store.listTasks(), await app.store.listPlacements(), await app.store.listFolders());
-    expect(split.list.map((t) => t.title)).toEqual(["A", "B"]);
+    expect(split.ranked.map((c) => c.title)).toEqual(["A", "B"]);
     expect(split.queue.map((q) => [q.task.title, q.queuedAt])).toEqual([
       ["C", t0],
       ["D", t0 + 1000],
@@ -120,9 +136,9 @@ describe("PriorityActions", () => {
     await app.priority.enqueue(await id("C"), t0 + 1);
     await app.priority.dequeue(await id("D"));
     const now = async () => splitPriority(await app.store.listTasks(), await app.store.listPlacements(), await app.store.listFolders());
-    expect((await now()).list.map((t) => t.title)).toEqual(["D", "A", "B"]);
+    expect((await now()).ranked.map((c) => c.title)).toEqual(["D", "A", "B"]);
     await app.priority.dequeue(await id("C"));
-    expect((await now()).list.map((t) => t.title)).toEqual(["C", "D", "A", "B"]);
+    expect((await now()).ranked.map((c) => c.title)).toEqual(["C", "D", "A", "B"]);
     expect((await now()).queue).toEqual([]);
     expect((await app.store.listTasks()).map((t) => t.title).sort()).toEqual(["A", "B", "C", "D"]); // not deleted
     expect((await app.store.listOutbox()).map((c) => c.op)).toContain("dequeueTask");
@@ -131,7 +147,7 @@ describe("PriorityActions", () => {
     await app.priority.enqueue(await id("D"), t0 + 5000);
     expect((await now()).queue.map((q) => q.queuedAt)).toEqual([t0 + 5000]);
     await app.priority.dequeue(await id("A")); // not queued: nothing happens
-    expect((await now()).list.map((t) => t.title)).toEqual(["C", "A", "B"]);
+    expect((await now()).ranked.map((c) => c.title)).toEqual(["C", "A", "B"]);
   });
 
   it("pulled out with the list empty, it becomes the top task", async () => {
@@ -139,7 +155,7 @@ describe("PriorityActions", () => {
     const a = await app.tasks.create({ title: "Only" });
     await app.priority.enqueue(a.id);
     await app.priority.dequeue(a.id);
-    expect(splitPriority(await app.store.listTasks(), await app.store.listPlacements(), await app.store.listFolders()).list.map((t) => t.title)).toEqual(["Only"]);
+    expect(splitPriority(await app.store.listTasks(), await app.store.listPlacements(), await app.store.listFolders()).ranked.map((c) => c.title)).toEqual(["Only"]);
   });
 
   it("moving counts positions in the VISIBLE list, skipping queued cards", async () => {
@@ -148,7 +164,7 @@ describe("PriorityActions", () => {
     const id = async (title: string) => (await app.store.listTasks()).find((t) => t.title === title)!.id;
     await app.priority.enqueue(await id("B"));
     await app.priority.move(await id("D"), 1); // visible: A, C, D → A, D, C
-    expect(splitPriority(await app.store.listTasks(), await app.store.listPlacements(), await app.store.listFolders()).list.map((t) => t.title)).toEqual([
+    expect(splitPriority(await app.store.listTasks(), await app.store.listPlacements(), await app.store.listFolders()).ranked.map((c) => c.title)).toEqual([
       "A",
       "D",
       "C",

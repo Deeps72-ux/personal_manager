@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import {
   DndContext,
   DragOverlay,
@@ -24,11 +24,13 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { effectiveHistory, inForceAt, type Task } from "@pm/shared";
+import { effectiveHistory, inForceAt } from "@pm/shared";
 import { slotLabel } from "../core/actions.ts";
-import { canConfirm, splitPriority, type QueuedTask, type RankedCard } from "../core/views.ts";
-import { CheckIcon, GripIcon, QueueIcon, XIcon } from "./icons.tsx";
-import { ScheduleView } from "./ScheduleView.tsx";
+import { buildFolderTree } from "../core/folders.ts";
+import { canConfirm, scoringOrder, splitPriority, type QueuedTask, type RankedCard } from "../core/views.ts";
+import { cardLook } from "./colors.ts";
+import { CheckIcon, FolderIcon, GripIcon, QueueIcon, ScheduleIcon, XIcon } from "./icons.tsx";
+import { ScheduleDialog } from "./ScheduleView.tsx";
 import { formatWait, heat, useNow, type Heat } from "./queue-heat.ts";
 import { useLive, useServices } from "./services.tsx";
 import { TaskCard } from "./TaskCard.tsx";
@@ -53,27 +55,31 @@ const heatStyle = (h: Heat) =>
   }) as CSSProperties;
 
 /**
- * PRIORITY: every card in one stack; drag to reorder. New cards appear on top.
- * Top right: the WAITING QUEUE. Drag a card onto it to park it there; it
- * glows from blue to red as its oldest task keeps waiting.
+ * PRIORITY: the list you build from the TASKS tab ("Add to list now" on a
+ * task or a folder). A folder is one block with one rank: every task inside
+ * it counts as that rank. Drag to reorder, ✕ to take an item off, "Empty
+ * list" to start over.
  *
- * Next to it, the CONFIRM icon: reordering, adding, deleting, queuing and
- * un-queuing only change what you see. Scores keep using the last confirmed
- * order until you press it; then the visible list (never the queue) is
- * snapshotted at that moment. It can only be pressed when the order differs.
+ * Top right: the WAITING QUEUE (drag a task card onto it to park it), the
+ * CONFIRM icon (changes only count for scores once you press it), and the
+ * SCHEDULE icon: save the list shown for a later time instead of confirming
+ * it. Scheduled lists show in the LOG calendar (a day → Priority).
  */
 export function PriorityView({ onGoToTasks }: { onGoToTasks: () => void }) {
   const { priority } = useServices();
   const data = useLive(
     async (s) => ({
       ...splitPriority(await s.store.listTasks(), await s.store.listPlacements(), await s.store.listFolders()),
+      tasks: await s.store.listTasks(),
       folders: await s.store.listFolders(),
     }),
     [],
   );
   const timeline = useLive(async (s) => ({ history: effectiveHistory(await s.store.listHistory(), await s.store.listSlots()), slots: await s.store.listSlots() }), []);
-  const [scheduleOpen, setScheduleOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [scheduling, setScheduling] = useState(false);
+  const [askEmpty, setAskEmpty] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
   // Optimistic order while the drop is being written, so cards never jump back.
   const [optimistic, setOptimistic] = useState<string[] | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -84,7 +90,11 @@ export function PriorityView({ onGoToTasks }: { onGoToTasks: () => void }) {
   // The order scores use NOW: the last confirmed one, or a scheduled list during its slot.
   const confirmed = timeline === undefined ? undefined : inForceAt(timeline.history, now);
   const runningSlot = timeline?.slots.find((s) => s.startMs <= now && now < s.endMs);
-  const nextSlot = timeline?.slots.find((s) => s.startMs > now);
+  const taskCount = useMemo(() => {
+    if (!data) return (_: string) => 0;
+    const tree = buildFolderTree(data.folders, data.tasks);
+    return (id: string) => tree.taskCount(id);
+  }, [data]);
 
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 5 } }),
@@ -95,13 +105,11 @@ export function PriorityView({ onGoToTasks }: { onGoToTasks: () => void }) {
 
   const edgeScroll = useDragAutoScroll();
   if (!data) return null;
-  const { list: tasks, queue, ranked } = data;
-  const byId = new Map(tasks.map((t) => [t.id, t]));
-  const cardOf = new Map(ranked.map((c) => [c.task.id, c]));
-  const ids = (optimistic ?? tasks.map((t) => t.id)).filter((id) => byId.has(id));
-  const active = activeId ? byId.get(activeId) : undefined;
-  const pending =
-    confirmed !== undefined && canConfirm({ titles: ranked.map((c) => c.task.title), ranks: ranked.map((c) => c.rank) }, confirmed);
+  const { queue, ranked } = data;
+  const cardOf = new Map(ranked.map((c) => [c.id, c]));
+  const ids = (optimistic ?? ranked.map((c) => c.id)).filter((id) => cardOf.has(id));
+  const active = activeId ? cardOf.get(activeId) : undefined;
+  const pending = confirmed !== undefined && canConfirm(scoringOrder(ranked), confirmed);
   const editingCard = editing ? cardOf.get(editing) : undefined;
   const confirm = () => {
     if (!pending || confirming) return;
@@ -114,6 +122,7 @@ export function PriorityView({ onGoToTasks }: { onGoToTasks: () => void }) {
 
   const onDragStart = (e: DragStartEvent) => {
     setActiveId(String(e.active.id));
+    setNote(null);
     edgeScroll.start(e.activatorEvent);
   };
   const onDragEnd = (e: DragEndEvent) => {
@@ -121,6 +130,10 @@ export function PriorityView({ onGoToTasks }: { onGoToTasks: () => void }) {
     setActiveId(null);
     const id = String(e.active.id);
     if (e.over?.id === QUEUE_ID) {
+      if (cardOf.get(id)?.kind === "folder") {
+        setNote("A folder can't wait in the queue: use ✕ to take it off the list.");
+        return;
+      }
       setOptimistic(ids.filter((x) => x !== id));
       void priority.enqueue(id).finally(() => setOptimistic(null));
       return;
@@ -130,6 +143,11 @@ export function PriorityView({ onGoToTasks }: { onGoToTasks: () => void }) {
     if (from < 0 || to < 0 || from === to) return;
     setOptimistic(arrayMove(ids, from, to));
     void priority.move(id, to).finally(() => setOptimistic(null));
+  };
+  const remove = (c: RankedCard) => {
+    setNote(null);
+    setOptimistic(ids.filter((x) => x !== c.id));
+    void priority.remove({ kind: c.kind, id: c.id }).finally(() => setOptimistic(null));
   };
 
   return (
@@ -152,34 +170,32 @@ export function PriorityView({ onGoToTasks }: { onGoToTasks: () => void }) {
             </h2>
             {ids.length > 0 && (
               <p className="hint">
-                Drag cards to reorder, or onto the queue to park them. On a phone, press and hold a card first. Tap a
-                card's # to give it a rank; cards can share one. A card dropped above a folder's cards goes ahead of
-                them; dropped between tied cards it shares their rank. Dragging erases ranks typed on cards.
+                Drag to reorder, or a task onto the queue to park it. On a phone, press and hold first. Tap # to type a
+                rank; items can share one. A folder counts for every task inside it. Dragging erases typed ranks.
               </p>
             )}
-            {runningSlot ? (
+            {runningSlot && (
               <p className="hint slot-hint" role="status">
                 Scheduled list in force until {slotLabel(runningSlot).split("–")[1]}. Then the list from before comes back.
               </p>
-            ) : (
-              nextSlot && <p className="hint slot-hint">Next scheduled list: {slotLabel(nextSlot)}</p>
             )}
             {pending && (
               <p className="hint confirm-hint" role="status">
                 {confirmed
-                  ? "Order changed: scores still use the last confirmed order. Press ✓ when you're done."
+                  ? "List changed: scores still use the last confirmed list. Press ✓ to use it now, or schedule it for later."
                   : "Nothing confirmed yet: logs are not scored until you press ✓."}
               </p>
             )}
           </div>
           <button
             type="button"
-            className={`schedule-btn ${runningSlot ? "running" : ""}`}
-            onClick={() => setScheduleOpen(true)}
-            aria-label="Scheduled priority lists"
-            title="Schedule a priority list for a future time"
+            className="schedule-btn"
+            disabled={ids.length === 0}
+            onClick={() => setScheduling(true)}
+            aria-label="Schedule this list for a later time"
+            title="Schedule this list for a later time"
           >
-            <ClockIcon />
+            <ScheduleIcon />
           </button>
           <button
             type="button"
@@ -194,63 +210,176 @@ export function PriorityView({ onGoToTasks }: { onGoToTasks: () => void }) {
           <QueueButton queue={queue} now={now} dragging={activeId !== null} onOpen={() => setQueueOpen(true)} />
         </div>
 
+        {note && (
+          <p className="notice" role="status">
+            {note}
+          </p>
+        )}
+        {ids.length > 0 &&
+          (askEmpty ? (
+            <div className="empty-ask" role="group" aria-label="Empty the list?">
+              <span>Empty the list? Scores keep the last confirmed list until you press ✓.</span>
+              <span className="inline-confirm">
+                <button
+                  type="button"
+                  className="danger small"
+                  onClick={() => {
+                    setAskEmpty(false);
+                    void priority.empty();
+                  }}
+                >
+                  Empty
+                </button>
+                <button type="button" className="ghost small" onClick={() => setAskEmpty(false)}>
+                  Cancel
+                </button>
+              </span>
+            </div>
+          ) : (
+            <div className="list-tools">
+              <button type="button" className="ghost small" onClick={() => setAskEmpty(true)}>
+                Empty list
+              </button>
+            </div>
+          ))}
+
         {ids.length === 0 ? (
           <div className="empty">
-            <p>{queue.length ? "Everything is in the waiting queue." : "Your stack is empty."}</p>
+            <p>
+              {queue.length ? "Nothing on the list (some tasks are waiting in the queue)." : "Your list is empty."} Add tasks
+              or folders from the Tasks tab with “Add to list now”.
+            </p>
             <button className="primary" onClick={onGoToTasks}>
-              Add a task
+              Go to Tasks
             </button>
           </div>
         ) : (
           <SortableContext items={ids} strategy={verticalListSortingStrategy}>
             <ol className="stack">
-              {ids.map((id, i) => (
-                <SortableCard
-                  key={id}
-                  task={byId.get(id)!}
-                  index={i}
-                  card={optimistic ? undefined : cardOf.get(id)}
-                  folder={folderName(byId.get(id)!)}
-                  onRank={() => setEditing(id)}
-                />
-              ))}
+              {ids.map((id, i) => {
+                const c = cardOf.get(id)!;
+                return (
+                  <SortableCard
+                    key={id}
+                    card={c}
+                    index={i}
+                    exact={!optimistic}
+                    folder={c.task ? folderName(c.task) : null}
+                    count={c.kind === "folder" ? taskCount(c.id) : 0}
+                    onRank={() => setEditing(id)}
+                    onRemove={() => remove(c)}
+                  />
+                );
+              })}
             </ol>
           </SortableContext>
         )}
         <DragOverlay dropAnimation={{ duration: 180, easing: "cubic-bezier(.2,.8,.2,1)" }}>
-          {active ? <TaskCard task={active} className="dragging" actions={<GripIcon />} folder={folderName(active)} /> : null}
+          {active ? (
+            active.task ? (
+              <TaskCard task={active.task} className="dragging" actions={<GripIcon />} folder={folderName(active.task)} />
+            ) : (
+              <FolderCard card={active} count={taskCount(active.id)} className="dragging" actions={<GripIcon />} />
+            )
+          ) : null}
         </DragOverlay>
       </DndContext>
 
-      {scheduleOpen && <ScheduleView onClose={() => setScheduleOpen(false)} />}
+      {scheduling && <ScheduleDialog start={{ kind: "shown" }} onClose={() => setScheduling(false)} />}
       {queueOpen && <QueueModal queue={queue} now={now} onClose={() => setQueueOpen(false)} />}
-      {editingCard && (
-        <RankDialog
-          card={editingCard}
-          max={ranked.length}
-          folderName={editingCard.folderId ? (data.folders.find((f) => f.id === editingCard.folderId)?.name ?? null) : null}
-          onClose={() => setEditing(null)}
-        />
-      )}
+      {editingCard && <RankDialog card={editingCard} max={ranked.length} onClose={() => setEditing(null)} />}
     </section>
   );
 }
 
-function SortableCard({
-  task,
-  index,
+/** A FOLDER block on the list: its name, how many tasks it holds, its rank. */
+function FolderCard({
   card,
-  folder,
+  count,
+  index,
+  rank,
+  rankSet = false,
   onRank,
+  actions,
+  className = "",
 }: {
-  task: Task;
-  index: number;
-  card: RankedCard | undefined;
-  folder: string | null;
-  onRank: () => void;
+  card: RankedCard;
+  count: number;
+  index?: number;
+  rank?: number;
+  rankSet?: boolean;
+  onRank?: () => void;
+  actions?: ReactNode;
+  className?: string;
 }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: task.id });
-  const rank = card?.rank ?? index + 1;
+  const look = cardLook(card.id);
+  return (
+    <article className={`taskcard foldercard ${className}`} style={{ "--hue": look.hue, "--tilt": `${look.tilt}deg` } as CSSProperties}>
+      {index !== undefined && onRank && (
+        <button
+          type="button"
+          className={`rank rank-btn ${rankSet ? "rank-set" : ""}`}
+          aria-label={`Rank ${rank ?? index + 1} of ${card.title}: change`}
+          title="Change rank"
+          onPointerDown={(e) => e.stopPropagation()}
+          onKeyDown={(e) => e.stopPropagation()}
+          onClick={onRank}
+        >
+          #{rank ?? index + 1}
+        </button>
+      )}
+      <div className="taskcard-body">
+        <h3>
+          <span className="foldercard-icon" aria-hidden="true">
+            <FolderIcon />
+          </span>
+          {card.title}
+        </h3>
+        <span className="muted foldercard-count">
+          Folder · {count} task{count === 1 ? "" : "s"} inside count as this rank
+        </span>
+      </div>
+      {actions && <div className="taskcard-actions">{actions}</div>}
+    </article>
+  );
+}
+
+function SortableCard({
+  card,
+  index,
+  exact,
+  folder,
+  count,
+  onRank,
+  onRemove,
+}: {
+  card: RankedCard;
+  index: number;
+  /** False while a drop is being written: show positions. */
+  exact: boolean;
+  folder: string | null;
+  count: number;
+  onRank: () => void;
+  onRemove: () => void;
+}) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: card.id });
+  const rank = exact ? card.rank : index + 1;
+  const actions = (
+    <>
+      <button
+        type="button"
+        className="icon"
+        aria-label={`Remove ${card.title} from the list`}
+        title="Take off the list"
+        onPointerDown={(e) => e.stopPropagation()}
+        onKeyDown={(e) => e.stopPropagation()}
+        onClick={onRemove}
+      >
+        <XIcon />
+      </button>
+      <GripIcon />
+    </>
+  );
   return (
     <li
       ref={setNodeRef}
@@ -258,43 +387,34 @@ function SortableCard({
       className={`stack-item ${isDragging ? "placeholder" : ""}`}
       {...attributes}
       {...listeners}
-      aria-label={`${rank}. ${task.title}`}
+      aria-label={`${rank}. ${card.kind === "folder" ? "Folder " : ""}${card.title}`}
     >
-      <TaskCard
-        task={task}
-        index={index}
-        rank={rank}
-        rankSet={card !== undefined && card.source !== "position"}
-        onRank={onRank}
-        actions={<GripIcon />}
-        folder={folder}
-      />
+      {card.task ? (
+        <TaskCard
+          task={card.task}
+          index={index}
+          rank={rank}
+          rankSet={exact && card.source === "card"}
+          onRank={onRank}
+          actions={actions}
+          folder={folder}
+        />
+      ) : (
+        <FolderCard card={card} count={count} index={index} rank={rank} rankSet={exact && card.source === "card"} onRank={onRank} actions={actions} />
+      )}
     </li>
   );
 }
 
-/**
- * Type a card's rank (1 up to the number of cards; ties allowed) or clear it
- * (back to its position). A folder's rank wins over a typed one.
- */
-function RankDialog({
-  card,
-  max,
-  folderName,
-  onClose,
-}: {
-  card: RankedCard;
-  max: number;
-  folderName: string | null;
-  onClose: () => void;
-}) {
+/** Type an item's rank (1 up to the number of items; ties allowed) or clear it (back to its position). */
+function RankDialog({ card, max, onClose }: { card: RankedCard; max: number; onClose: () => void }) {
   const { priority } = useServices();
   const [value, setValue] = useState(card.source === "card" ? String(card.rank) : "");
   const [error, setError] = useState<string | null>(null);
   const run = async (rank: number | null) => {
     setError(null);
     try {
-      await priority.setRank(card.task.id, rank);
+      await priority.setRank(card.id, rank);
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -312,21 +432,15 @@ function RankDialog({
 
   return (
     <div className="modal-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal rank-modal" role="dialog" aria-modal="true" aria-label={`Rank of ${card.task.title}`}>
+      <div className="modal rank-modal" role="dialog" aria-modal="true" aria-label={`Rank of ${card.title}`}>
         <div className="modal-head">
-          <h2>Rank of “{card.task.title}”</h2>
+          <h2>Rank of “{card.title}”</h2>
           <button className="icon" aria-label="Close" onClick={onClose}>
             <XIcon />
           </button>
         </div>
-        {card.source === "folder" && folderName && (
-          <p className="hint">
-            Ranked #{card.rank} by its folder “{folderName}”, which wins over a rank typed here. Change it on the folder in
-            the Tasks tab.
-          </p>
-        )}
         <p className="hint">
-          Its position is #{card.position}. Cards can share a rank: doing any of the #1 cards counts as no deviation.
+          Its position is #{card.position}. Items can share a rank: doing any of the #1 items counts as no deviation.
         </p>
         <form className="rank-form" onSubmit={submit} noValidate>
           <input
@@ -517,14 +631,5 @@ function Outlet({ armed }: { armed: boolean }) {
     <div ref={setNodeRef} className={`queue-outlet ${armed ? "armed" : ""} ${isOver ? "over" : ""}`}>
       {isOver ? "Release: back to the list as #1" : "↓ Pull out here (back to the list as #1)"}
     </div>
-  );
-}
-
-function ClockIcon() {
-  return (
-    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <circle cx="12" cy="12" r="9" />
-      <path d="M12 7v5l3 2" />
-    </svg>
   );
 }

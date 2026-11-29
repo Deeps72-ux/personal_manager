@@ -117,3 +117,20 @@ export const PencilIcon = () => (
     <path d="M13.5 6.5l4 4" />
   </svg>
 );
+
+/** "Add to list now": a list with a plus. */
+export const ListPlusIcon = () => (
+  <svg {...props}>
+    <path d="M4 6h11M4 12h11M4 18h7" />
+    <path d="M18 15v6M15 18h6" />
+  </svg>
+);
+
+/** Schedule the list shown for a later time: a calendar with a clock hand. */
+export const ScheduleIcon = () => (
+  <svg {...props}>
+    <rect x="3" y="5" width="18" height="16" rx="2" />
+    <path d="M3 10h18M8 3v4M16 3v4" />
+    <path d="M12 13v3l2 1.5" />
+  </svg>
+);

@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { uuidv7, type LogEntry, type Task } from "@pm/shared";
 import { MemoryStore } from "../src/adapters/memory-store.ts";
 import { LogActions, PriorityActions, SlotActions, TaskActions } from "../src/core/actions.ts";
-import { listFromTitles, periodList, periodsForDay, priorityPeriods } from "../src/core/periods.ts";
+import { periodList, periodsForDay, priorityPeriods, snapshotList } from "../src/core/periods.ts";
 import { activityStats, pastActivities, splitPriority } from "../src/core/views.ts";
 import { edgeSpeed, MAX_SPEED } from "../src/ui/drag-autoscroll.ts";
 
@@ -17,15 +17,25 @@ function setup() {
   const store = new MemoryStore();
   const sync = { requestSync: () => undefined };
   const priority = new PriorityActions({ store, sync });
+  const raw = new TaskActions({ store, sync });
   return {
     store,
     priority,
-    tasks: new TaskActions({ store, sync }),
+    raw,
+    /** As the user does: make a task, then "Add to list now". */
+    tasks: {
+      create: async (input: { title: string }) => {
+        const t = await raw.create(input);
+        await priority.addToList({ kind: "task", id: t.id });
+        return t;
+      },
+      remove: (id: string) => raw.remove(id),
+    },
     slots: new SlotActions({ store, sync, priority }),
     logs: new LogActions({ store, sync }),
     shown: async () =>
       splitPriority(await store.listTasks(), await store.listPlacements(), await store.listFolders())
-        .ranked.map((c) => `${c.task.title}${c.rank}`)
+        .ranked.map((c) => `${c.title}${c.rank}`)
         .join(" "),
     id: async (title: string) => (await store.listTasks()).find((t) => t.title === title)!.id,
     periods: async (now: number) => priorityPeriods(await store.listHistory(), await store.listSlots(), now),
@@ -57,7 +67,7 @@ describe("past priority lists by time", () => {
     expect(periodsForDay(ps, "2026-11-19", now)).toEqual([]);
   });
 
-  it("restore as current: the old list comes back shown, NOT confirmed; deleted tasks drop out, new ones go on top", async () => {
+  it("restore as current: exactly the old list comes back shown, NOT confirmed; deleted tasks drop out", async () => {
     const app = setup();
     for (const t of ["C", "B", "A"]) await app.tasks.create({ title: t });
     await app.priority.confirm(at(20, 8)); // A1 B2 C3
@@ -69,22 +79,27 @@ describe("past priority lists by time", () => {
     expect(await app.shown()).toBe("D1 C2 A3");
 
     const first = (await app.periods(at(20, 12)))[0]!;
-    const list = periodList(first, [], await app.store.listTasks(), new Map());
+    const list = periodList(first, [], await app.store.listTasks(), await app.store.listFolders());
     expect(list.entries.map((e) => e.title)).toEqual(["A", "C"]); // B was deleted
     const history = (await app.store.listHistory()).length;
     await app.priority.restoreList(list, at(20, 12));
-    expect(await app.shown()).toBe("D1 A2 C3");
+    expect(await app.shown()).toBe("A1 C2"); // D was not in it: it leaves the list
     expect((await app.store.listHistory()).length).toBe(history); // ✓ still needed
   });
 
-  it("matching titles: duplicates take one task each; a folder's tied cards keep the folder's rank", () => {
+  it("a past list back with ids: tasks and folder blocks by id (renamed ones too); older lists by title, each task once", () => {
     const t = (id: string, title: string) => ({ id, title });
-    const tasks = [t("1", "Gym"), t("2", "Read"), t("3", "Read"), t("4", "W1"), t("5", "W2")];
-    const home = new Map([["4", "work"], ["5", "work"]]);
-    const list = listFromTitles(["W1", "W2", "read", "Read", "Gone"], [1, 1, 2, 3, 4], tasks, home, 0);
-    expect(list.entries.map((e) => `${e.taskId}:${e.rank}:${e.folderId}`)).toEqual(["4:1:work", "5:1:work", "2:2:null", "3:3:null"]);
-    const split = listFromTitles(["W1", "W2"], [1, 2], tasks, home, 0);
-    expect(split.entries.map((e) => e.folderId)).toEqual([null, null]);
+    const tasks = [t("1", "Gym"), t("2", "Read"), t("3", "Read"), t("4", "Renamed")];
+    const folders = [{ id: "f", name: "Work" }];
+    const newer = snapshotList(
+      { titles: ["Work", "Old name", "Gone", "Gym"], ranks: [1, 1, 2, 3], taskIds: [null, "4", "9", "1"], folderIds: ["f", null, null, null] },
+      tasks,
+      folders,
+      0,
+    );
+    expect(newer.entries.map((e) => `${e.taskId ?? e.folderId}:${e.title}:${e.rank}`)).toEqual(["f:Work:1", "4:Renamed:1", "1:Gym:3"]);
+    const older = snapshotList({ titles: ["read", "Read", "Gone", "Gym"], ranks: [1, 1, 2, 3] }, tasks, folders, 0);
+    expect(older.entries.map((e) => `${e.taskId}:${e.rank}`)).toEqual(["2:1", "3:1", "1:3"]);
   });
 });
 

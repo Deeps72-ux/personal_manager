@@ -89,19 +89,53 @@ export const activityKey = (title: string): string => {
 // ───────────── deviation from the priority history ─────────────
 
 /**
+ * The folders an activity is inside: the folders (and all their parents) of
+ * the tasks with that title, as the TASKS tab is now. A FOLDER block on the
+ * list counts for every task inside it.
+ */
+export type FoldersOf = (activity: string) => ReadonlySet<string>;
+
+/**
+ * Where `activity` is in a list: the first item it matches (lists are best
+ * first): a title equal to it, or a FOLDER block (`folderIds`) it is inside
+ * (`foldersOf`). -1 = not listed.
+ */
+export function matchIndex(
+  activity: string,
+  titles: readonly string[],
+  folderIds?: readonly (string | null)[] | null,
+  foldersOf?: FoldersOf,
+): number {
+  const key = activityKey(activity);
+  const inside = folderIds && foldersOf ? foldersOf(activity) : null;
+  return titles.findIndex((t, i) => {
+    const f = folderIds?.[i] ?? null;
+    if (f !== null) return !!inside?.has(f) || activityKey(t) === key;
+    return activityKey(t) === key;
+  });
+}
+
+/**
  * D of one activity against one list: 100·(m − 1)/(n + 1). Ranks can tie:
  * `n` = number of DIFFERENT ranks in the list and `m` = the step of the
  * activity's rank among them (1 = best; gaps don't count, so ranks 1, 1, 4
  * are steps 1, 1, 2). Not listed → m = n + 1. `ranks` missing (older
- * snapshots) = every title's rank is its position. Null if the list is empty.
+ * snapshots) = every title's rank is its position. A task inside a FOLDER
+ * block (`folderIds`, `foldersOf`) takes the block's rank. Null if the list
+ * is empty.
  */
-export function rankDeviation(activity: string, titles: readonly string[], ranks?: readonly number[] | null): number | null {
+export function rankDeviation(
+  activity: string,
+  titles: readonly string[],
+  ranks?: readonly number[] | null,
+  folderIds?: readonly (string | null)[] | null,
+  foldersOf?: FoldersOf,
+): number | null {
   if (titles.length === 0) return null;
   const rankOf = (i: number) => (ranks && ranks.length === titles.length ? ranks[i]! : i + 1);
   const steps = [...new Set(titles.map((_, i) => rankOf(i)))].sort((a, b) => a - b);
   const n = steps.length;
-  const key = activityKey(activity);
-  const i = titles.findIndex((t) => activityKey(t) === key);
+  const i = matchIndex(activity, titles, folderIds, foldersOf);
   const m = i === -1 ? n + 1 : steps.indexOf(rankOf(i)) + 1;
   return (100 * (m - 1)) / (n + 1);
 }
@@ -120,6 +154,8 @@ export interface PriorityAt {
   titles: readonly string[];
   ranks?: readonly number[] | null | undefined;
   confirmed?: boolean | null | undefined;
+  taskIds?: readonly (string | null)[] | null | undefined;
+  folderIds?: readonly (string | null)[] | null | undefined;
 }
 
 /**
@@ -137,7 +173,17 @@ export interface SlotAt {
   id: string;
   startMs: number;
   endMs: number;
-  list: { entries: readonly { title: string; rank: number }[] };
+  list: { entries: readonly { title: string; rank: number; taskId?: string | null; folderId?: string | null }[] };
+}
+
+/** A kept list's items as a snapshot's parallel arrays (a FOLDER block has no task id). */
+export function entriesOrder(entries: readonly { title: string; rank: number; taskId?: string | null; folderId?: string | null }[]) {
+  return {
+    titles: entries.map((e) => e.title),
+    ranks: entries.map((e) => e.rank),
+    taskIds: entries.map((e) => e.taskId ?? null),
+    folderIds: entries.map((e) => (e.taskId ? null : (e.folderId ?? null))),
+  };
 }
 
 /**
@@ -164,11 +210,19 @@ export function effectiveHistory(history: readonly PriorityAt[], slots: readonly
   const events: { e: PriorityAt; order: number }[] = outside.map((e) => ({ e, order: 1 }));
   for (const x of spans) {
     const base = confirmed.find((s) => s.id === x.slot.id);
-    const list = base ?? {
-      titles: x.slot.list.entries.map((e) => e.title),
-      ranks: x.slot.list.entries.map((e) => e.rank),
-    };
-    events.push({ e: { id: x.slot.id, at: x.start, titles: list.titles, ranks: list.ranks ?? null, confirmed: true }, order: 1 });
+    const list = base ?? entriesOrder(x.slot.list.entries);
+    events.push({
+      e: {
+        id: x.slot.id,
+        at: x.start,
+        titles: list.titles,
+        ranks: list.ranks ?? null,
+        taskIds: list.taskIds ?? null,
+        folderIds: list.folderIds ?? null,
+        confirmed: true,
+      },
+      order: 1,
+    });
     for (const s of confirmed) {
       if (s.id && ids.has(s.id)) continue;
       if (spanAt(s.at) === x && s.at >= x.start) events.push({ e: s, order: 2 });
@@ -176,7 +230,14 @@ export function effectiveHistory(history: readonly PriorityAt[], slots: readonly
     if (x.end === Infinity) continue;
     const before = outside.filter((s) => s.at < x.start).at(-1);
     events.push({
-      e: { at: x.end, titles: before?.titles ?? [], ranks: before?.ranks ?? null, confirmed: true },
+      e: {
+        at: x.end,
+        titles: before?.titles ?? [],
+        ranks: before?.ranks ?? null,
+        taskIds: before?.taskIds ?? null,
+        folderIds: before?.folderIds ?? null,
+        confirmed: true,
+      },
       order: 0,
     });
   }
@@ -220,6 +281,7 @@ export function deviationSlices(
   startMs: number,
   endMs: number,
   history: readonly PriorityAt[],
+  foldersOf?: FoldersOf,
 ): DeviationSlice[] {
   if (endMs <= startMs) return [];
   const h = scoringHistory(history);
@@ -236,8 +298,8 @@ export function deviationSlices(
     const from = Math.max(startMs, h[k]!.at);
     const to = Math.min(endMs, h[k + 1]?.at ?? Infinity);
     if (to <= from) continue;
-    const { titles, ranks } = h[k]!;
-    push({ start: from, end: to, top: topTitles(titles, ranks), deviation: rankDeviation(activity, titles, ranks) });
+    const { titles, ranks, folderIds } = h[k]!;
+    push({ start: from, end: to, top: topTitles(titles, ranks), deviation: rankDeviation(activity, titles, ranks, folderIds, foldersOf) });
   }
   return out;
 }

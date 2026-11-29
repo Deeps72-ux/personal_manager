@@ -89,7 +89,7 @@ function setup() {
 }
 
 describe("FolderActions", () => {
-  it("new folders and tasks go to the very TOP of their folder, above older folders; priority is untouched", async () => {
+  it("new folders and tasks go to the very TOP of their folder, above older folders; not on the priority list", async () => {
     const app = setup();
     const work = await app.folders.create("Work");
     await app.folders.create("Home");
@@ -101,12 +101,8 @@ describe("FolderActions", () => {
     expect(names(null)).toEqual(["loose", "Home", "Work"]);
     expect(names(work)).toEqual(["b", "a"]);
     expect(tree.items(null).every((e) => e.top)).toBe(true);
-    // New tasks still go on top of the priority list, folder or not.
-    expect(priorityOrder(await app.store.listTasks(), await app.store.listPlacements()).map((t) => t.title)).toEqual([
-      "loose",
-      "b",
-      "a",
-    ]);
+    // New tasks are not on the priority list until added there.
+    expect(priorityOrder(await app.store.listTasks(), await app.store.listPlacements())).toEqual([]);
   });
 
   it("names are required and unique among siblings (ignoring case); same name elsewhere is fine", async () => {
@@ -198,12 +194,15 @@ describe("FolderActions", () => {
     const keep = await app.folders.create("Keep");
     await app.tasks.create({ title: "in a", folderId: a });
     await app.tasks.create({ title: "in b", folderId: b });
-    await app.tasks.create({ title: "kept", folderId: keep });
+    const kept = await app.tasks.create({ title: "kept", folderId: keep });
+    await app.priority.addToList({ kind: "task", id: kept.id });
+    await app.priority.addToList({ kind: "folder", id: b });
     await app.folders.remove(a);
     const tree = await app.tree();
     expect(tree.flatten().map((x) => x.folder.name)).toEqual(["Keep"]);
     expect((await app.store.listTasks()).map((t) => t.title)).toEqual(["kept"]);
     expect((await app.store.listPlacements()).length).toBe(1);
+    expect((await app.store.listFolders()).some((f) => f.listRank)).toBe(false); // the block went with its folder
     expect((await app.ops()).slice(-4)).toEqual(["deleteTask", "deleteTask", "deleteFolder", "deleteFolder"]);
   });
 

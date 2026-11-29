@@ -13,7 +13,7 @@
  *   - folders that ended up inside each other (a loop) show at the top level,
  *   - a task whose folder is gone shows at the top level.
  */
-import { compareRanked, type Folder, type Placement, type Task } from "@pm/shared";
+import { activityKey, compareRanked, type Folder, type FoldersOf, type Placement, type Task } from "@pm/shared";
 
 /** null = the top level of the TASKS tab. */
 export type FolderId = string | null;
@@ -137,3 +137,20 @@ function push<K, V>(map: Map<K, V[]>, key: K, value: V) {
 
 /** Folder names compare without case and surrounding spaces. */
 export const nameKey = (name: string): string => name.trim().toLowerCase();
+
+/**
+ * For scoring against FOLDER blocks: the folders each activity is inside,
+ * as the TASKS tab is now (every folder above every task with that title).
+ */
+export function activityFolders(folderRows: readonly Folder[], taskRows: readonly Task[]): FoldersOf {
+  const tree = buildFolderTree(folderRows, taskRows);
+  const byKey = new Map<string, Set<string>>();
+  for (const t of taskRows) {
+    const k = activityKey(t.title);
+    const set = byKey.get(k) ?? new Set<string>();
+    for (let id = tree.folderOf(t); id !== null; id = tree.parentOf(id)) set.add(id);
+    byKey.set(k, set);
+  }
+  const none = new Set<string>();
+  return (activity) => byKey.get(activityKey(activity)) ?? none;
+}

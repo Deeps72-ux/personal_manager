@@ -7,6 +7,7 @@ import {
   activityKey,
   dayBounds,
   effectiveHistory,
+  entriesOrder,
   type Day,
   type PlanEntry,
   type PlanList,
@@ -31,6 +32,9 @@ export interface PriorityPeriod {
   toMs: number | null;
   titles: readonly string[];
   ranks: readonly number[];
+  /** What each title was: a task (its id) or a FOLDER block (its id); null = unknown (older lists). */
+  taskIds: readonly (string | null)[] | null;
+  folderIds: readonly (string | null)[] | null;
   /** The slot it belongs to (slot, back, scheduled). */
   slotId: string | null;
 }
@@ -64,6 +68,8 @@ export function priorityPeriods(
       toMs: next && next.at <= now ? next.at : null,
       titles: e.titles,
       ranks: ranksOf(e.titles, e.ranks),
+      taskIds: e.taskIds ?? null,
+      folderIds: e.folderIds ?? null,
       slotId: kind === "slot" ? e.id! : kind === "back" ? (endOf(e.at)?.id ?? null) : null,
     });
   });
@@ -74,8 +80,7 @@ export function priorityPeriods(
       kind: "scheduled",
       fromMs: s.startMs,
       toMs: s.endMs,
-      titles: s.list.entries.map((e) => e.title),
-      ranks: s.list.entries.map((e) => e.rank),
+      ...entriesOrder(s.list.entries),
       slotId: s.id,
     });
   }
@@ -114,53 +119,61 @@ interface TaskLike {
 }
 
 /**
- * A past list (titles and ranks only) as a list to restore or schedule:
- * each title goes to a task with that title today (deleted tasks drop out).
- * Cards of a ranked folder that all shared one rank keep it as the folder's
- * rank (`homeOf`: each task's nearest ranked folder today); otherwise each
- * card gets its own rank.
+ * A past list (a snapshot: titles, ranks and, from newer versions, what
+ * each title was) as a list to restore or schedule. A task or FOLDER block
+ * that still exists is taken as it is; an older snapshot's titles go to a
+ * task with that title today (each task once). Deleted ones drop out; the
+ * ranks below close up (ties kept).
  */
-export function listFromTitles(
-  titles: readonly string[],
-  ranks: readonly number[],
+export function snapshotList(
+  s: { titles: readonly string[]; ranks?: readonly number[] | null | undefined; taskIds?: readonly (string | null)[] | null | undefined; folderIds?: readonly (string | null)[] | null | undefined },
   tasks: readonly TaskLike[],
-  homeOf: ReadonlyMap<string, string | null>,
+  folders: readonly { id: string; name: string }[],
   savedAt: number,
 ): PlanList {
+  const ranks = ranksOf(s.titles, s.ranks);
+  const taskById = new Map(tasks.map((t) => [t.id, t]));
+  const folderById = new Map(folders.map((f) => [f.id, f]));
   const byTitle = new Map<string, TaskLike[]>();
   for (const t of tasks) {
     const k = activityKey(t.title);
     byTitle.set(k, [...(byTitle.get(k) ?? []), t]);
   }
   const used = new Set<string>();
-  const found: { task: TaskLike; rank: number }[] = [];
-  titles.forEach((title, i) => {
-    const task = (byTitle.get(activityKey(title)) ?? []).find((t) => !used.has(t.id));
-    if (!task) return;
+  const found: PlanEntry[] = [];
+  s.titles.forEach((title, i) => {
+    const rank = ranks[i]!;
+    const folderId = s.folderIds?.[i] ?? null;
+    if (folderId) {
+      const f = folderById.get(folderId);
+      if (f) found.push({ taskId: null, title: f.name, rank, folderId: f.id });
+      return;
+    }
+    const taskId = s.taskIds?.[i] ?? null;
+    const task = taskId ? taskById.get(taskId) : s.taskIds ? undefined : (byTitle.get(activityKey(title)) ?? []).find((t) => !used.has(t.id));
+    if (!task || used.has(task.id)) return;
     used.add(task.id);
-    found.push({ task, rank: ranks[i] ?? i + 1 });
+    found.push({ taskId: task.id, title: task.title, rank, folderId: null });
   });
-  const groupRank = new Map<string, number | null>();
-  for (const f of found) {
-    const home = homeOf.get(f.task.id) ?? null;
-    if (!home) continue;
-    const r = groupRank.get(home);
-    groupRank.set(home, r === undefined ? f.rank : r === f.rank ? r : null);
-  }
-  const entries: PlanEntry[] = found.map((f) => {
-    const home = homeOf.get(f.task.id) ?? null;
-    const folderId = home && groupRank.get(home) === f.rank ? home : null;
-    return { taskId: f.task.id, title: f.task.title, rank: f.rank, folderId };
-  });
-  return { savedAt, entries };
+  return { savedAt, entries: closeUpRanks(found) };
 }
 
-/** The list a period showed, with task ids: a slot's own list when there is one, else matched by title. */
+/** Ranks after items were left out: items that shared a rank stay tied, every other item takes its position. */
+function closeUpRanks<T extends { rank: number }>(items: readonly T[]): T[] {
+  const out: T[] = [];
+  items.forEach((c, i) => {
+    const prev = items[i - 1];
+    out.push({ ...c, rank: prev && prev.rank === c.rank ? out[i - 1]!.rank : i + 1 });
+  });
+  return out;
+}
+
+/** The list a period showed, with ids: a slot's own list when there is one, else from the snapshot. */
 export function periodList(
   p: PriorityPeriod,
   slots: readonly PrioritySlot[],
   tasks: readonly TaskLike[],
-  homeOf: ReadonlyMap<string, string | null>,
+  folders: readonly { id: string; name: string }[],
 ): PlanList {
   const slot = p.slotId ? slots.find((s) => s.id === p.slotId) : undefined;
   if (slot && (p.kind === "slot" || p.kind === "scheduled")) {
@@ -169,5 +182,5 @@ export function periodList(
     if (same) return slot.list;
   }
   if (slot?.restore && p.kind === "back") return slot.restore;
-  return listFromTitles(p.titles, p.ranks, tasks, homeOf, p.fromMs);
+  return snapshotList(p, tasks, folders, p.fromMs);
 }

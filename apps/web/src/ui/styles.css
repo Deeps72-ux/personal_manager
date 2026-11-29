@@ -1905,20 +1905,6 @@ textarea {
   width: 6rem;
 }
 
-/* TASKS: a folder's priority rank */
-.folder-rank {
-  font-weight: 800;
-  font-size: 0.85rem;
-  min-width: 2rem;
-}
-.folder-rank.set {
-  color: var(--primary);
-}
-.folder-rank-label {
-  font-weight: 800;
-  color: var(--primary);
-}
-
 /* ───────────── TIMER / LOG: activities typed before ───────────── */
 .past-chips,
 .slot-left {
@@ -2065,7 +2051,56 @@ textarea {
   margin: 0.5rem 0;
 }
 
-/* ───────────── PRIORITY: scheduled lists ───────────── */
+/* ───────────── PRIORITY: folder blocks, empty, schedule ───────────── */
+.foldercard h3 {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.foldercard-icon {
+  display: inline-flex;
+  color: var(--primary);
+}
+.foldercard-icon svg {
+  width: 18px;
+  height: 18px;
+}
+.foldercard-count {
+  font-size: 0.82rem;
+}
+.foldercard {
+  border-style: dashed;
+}
+.list-tools {
+  display: flex;
+  justify-content: flex-end;
+  margin: 0 0 0.5rem;
+}
+.empty-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin: 0 0 0.75rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+.schedule-btn:disabled {
+  opacity: 0.45;
+}
+.period-folder {
+  display: inline-flex;
+  vertical-align: -3px;
+  margin-right: 0.3rem;
+  color: var(--primary);
+}
+.period-folder svg {
+  width: 16px;
+  height: 16px;
+}
 .schedule-btn {
   flex: none;
   width: 48px;
@@ -2078,55 +2113,14 @@ textarea {
   background: var(--surface);
   border: 2px solid color-mix(in srgb, var(--primary) 40%, var(--border));
 }
-.schedule-btn.running {
-  color: var(--primary-ink);
-  background: var(--primary);
-  border-color: var(--primary);
-}
 .slot-hint {
   color: var(--primary);
 }
 .schedule-modal {
   width: min(560px, 100%);
 }
-.slot-list {
-  list-style: none;
-  margin: 0.75rem 0 0;
-  padding: 0;
-  display: grid;
-  gap: 0.4rem;
-}
-.slot-row {
-  width: 100%;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.25rem 0.6rem;
-  padding: 0.6rem 0.75rem;
-  text-align: left;
-  border-radius: 10px;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  color: var(--text);
-}
 .slot-when {
   font-weight: 600;
-}
-.slot-badge {
-  font-size: 0.75rem;
-  padding: 0.05rem 0.5rem;
-  border-radius: 99px;
-  background: var(--primary);
-  color: var(--primary-ink);
-}
-.slot-top {
-  flex-basis: 100%;
-  font-size: 0.85rem;
-}
-.slot-titles {
-  margin: 0.4rem 0 0;
-  padding-left: 1.2rem;
-  font-size: 0.9rem;
 }
 .slot-times {
   display: flex;
@@ -2139,12 +2133,6 @@ textarea {
   font-size: 0.85rem;
   color: var(--muted);
   flex: 1 1 8rem;
-}
-.slot-stack {
-  margin-top: 0.5rem;
-}
-.slot-rank input {
-  width: 4.5rem;
 }
 .slot-buttons {
   flex-wrap: wrap;

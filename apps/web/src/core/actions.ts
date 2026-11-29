@@ -21,7 +21,6 @@ import {
   inForceAt,
   latestConfirmed,
   rankAt,
-  rankForTop,
   splitByDay,
   uuidv7,
   uuidv7Time,
@@ -43,15 +42,17 @@ import { dayLayout, fitsInFree } from "./timeline.ts";
 import {
   canConfirm,
   closeUpRanks,
+  coveringFolder,
   dropCard,
   isQueued,
+  listItems,
   planEntries,
-  priorityOrder,
   rankedList,
   sortedRanks,
   visibleOrder,
   type RankedCard,
 } from "./views.ts";
+import { snapshotList } from "./periods.ts";
 
 async function record(tx: LocalTx, c: NewChange): Promise<Change> {
   const change = { changeId: uuidv7(), ...c } as Change;
@@ -117,14 +118,14 @@ interface Deps {
  * and un-queuing never score until confirmed. Returns true if recorded.
  */
 async function recordConfirmed(tx: LocalTx, now: number): Promise<boolean> {
-  const { titles, ranks } = visibleOrder(await tx.listTasks(), await tx.listPlacements(), await tx.listFolders());
+  const order = visibleOrder(await tx.listTasks(), await tx.listPlacements(), await tx.listFolders());
   const history = await tx.listHistory();
   // Against the order in force NOW (a scheduled slot's list, during it).
-  if (!canConfirm({ titles, ranks }, inForceAt(effectiveHistory(history, await tx.listSlots()), now))) return false;
+  if (!canConfirm(order, inForceAt(effectiveHistory(history, await tx.listSlots()), now))) return false;
   // Strictly after the latest snapshot, so two in the same millisecond keep their order.
   const last = history.at(-1);
   const at = last ? Math.max(now, last.at + 1) : now;
-  await record(tx, { op: "recordPriority", snapshot: { id: uuidv7(at), at, titles, ranks, confirmed: true } });
+  await record(tx, { op: "recordPriority", snapshot: { id: uuidv7(at), at, ...order, confirmed: true } });
   return true;
 }
 
@@ -145,8 +146,9 @@ export class TaskActions {
   }
 
   /**
-   * New tasks always go to the TOP of the priority list, and to the very
-   * TOP of their folder in the TASKS tab (its recent area, above the folders).
+   * New tasks go to the very TOP of their folder in the TASKS tab (its
+   * recent area, above the folders). They are NOT on the priority list
+   * until added with "Add to list now".
    */
   async create(input: NewTaskInput): Promise<Task> {
     // ";" ends an activity in a log, so a title cannot contain one.
@@ -157,14 +159,10 @@ export class TaskActions {
     if (!parsed.success) throw new ValidationError(taskError(input.title, description, dueDate));
 
     const task = await this.deps.store.write(async (tx) => {
-      const placements = await tx.listPlacements();
       const tree = await treeIn(tx);
       const folderId = input.folderId && tree.has(input.folderId) ? input.folderId : null;
       const task: Task = { ...parsed.data, folderId, folderRank: rankFor(tree, folderId, "task", null, TOP), folderTop: true };
-      const before = await rankedIn(tx);
-      await record(tx, { op: "createTask", task, rank: rankForTop(sortedRanks(placements)) });
-      // A new task erases typed ranks: positions become the list as it was shown, with it on top.
-      await eraseCardRanks(tx, [task.id, ...before.map((c) => c.task.id)]);
+      await record(tx, { op: "createTask", task });
       return task;
     });
     this.deps.sync.requestSync();
@@ -299,22 +297,6 @@ export class FolderActions {
     if (moved) this.deps.sync.requestSync();
   }
 
-  /**
-   * Give a folder a PRIORITY rank (1 up to the number of cards in the list),
-   * or null to remove it. Every task inside it, at any depth, takes it.
-   */
-  async setPriority(folderId: string, rank: number | null): Promise<void> {
-    const done = await this.deps.store.write(async (tx) => {
-      const folder = await tx.getFolder(folderId);
-      if (!folder) return false;
-      if (rank !== null) checkRank(rank, (await rankedIn(tx)).length);
-      if ((folder.priority ?? null) === rank) return false;
-      await record(tx, { op: "setFolderPriority", folderId, priority: rank });
-      return true;
-    });
-    if (done) this.deps.sync.requestSync();
-  }
-
   /** Move a task into `folderId` (null = top level) at `slot` (default: the very top). */
   async moveTask(taskId: string, folderId: FolderId, slot: Slot = TOP): Promise<void> {
     const moved = await this.deps.store.write(async (tx) => {
@@ -341,64 +323,97 @@ function taskError(title: string, description: string | null, dueDate: string | 
 
 // ───────────── PRIORITY ─────────────
 
-/**
- * Rank that puts `taskId` at `toIndex` of the VISIBLE list (queued tasks are
- * not in it; the task itself is left out first). Null if it has no placement.
- */
-async function rankInVisible(tx: LocalTx, taskId: string, toIndex: number): Promise<string | null> {
-  const tasks = await tx.listTasks();
-  const all = await tx.listPlacements();
-  if (!all.some((p) => p.taskId === taskId)) return null;
-  const visible = priorityOrder(
-    tasks,
-    all.filter((p) => p.taskId !== taskId && (p.queuedAt === null || p.queuedAt === undefined)),
-  );
-  const rankOf = new Map(all.map((p) => [p.taskId, p.rank]));
-  const index = Math.max(0, Math.min(toIndex, visible.length));
-  const after = index < visible.length ? rankOf.get(visible[index]!.id)! : null;
-  // Right before the next visible card, in the full rank order (or at the end).
-  const ranks = sortedRanks(all.filter((p) => p.taskId !== taskId));
-  return rankAt(ranks, after === null ? ranks.length : ranks.indexOf(after));
+/** An item of the PRIORITY list: a task card or a FOLDER block. */
+export interface ItemRef {
+  kind: "task" | "folder";
+  id: string;
 }
+const refKey = (r: ItemRef) => `${r.kind}:${r.id}`;
+const refOf = (key: string): ItemRef => {
+  const at = key.indexOf(":");
+  return { kind: key.slice(0, at) as ItemRef["kind"], id: key.slice(at + 1) };
+};
 
-/** The visible PRIORITY list as shown, with each card's rank. */
+/** The visible PRIORITY list as shown, with each item's rank. */
 async function rankedIn(tx: LocalTx): Promise<RankedCard[]> {
   const placements = (await tx.listPlacements()).filter((p) => !isQueued(p));
   return rankedList(await tx.listTasks(), placements, await tx.listFolders());
 }
 
+/** Order key for the very top of the visible list. */
+async function topKey(tx: LocalTx): Promise<string> {
+  const items = listItems(await tx.listTasks(), (await tx.listPlacements()).filter((p) => !isQueued(p)), await tx.listFolders());
+  return rankAt(
+    items.map((i) => i.key),
+    0,
+  );
+}
+
+/** Order key after every key in use (task cards, queued ones, folder blocks). */
+async function endKey(tx: LocalTx): Promise<string> {
+  const keys = sortedRanks(await tx.listPlacements(), await tx.listFolders());
+  return rankAt(keys, keys.length);
+}
+
+async function setKey(tx: LocalTx, ref: ItemRef, key: string): Promise<void> {
+  if (ref.kind === "task") await record(tx, { op: "moveTask", taskId: ref.id, rank: key });
+  else await record(tx, { op: "setFolderListRank", folderId: ref.id, rank: key });
+}
+
+async function takeOff(tx: LocalTx, ref: ItemRef): Promise<void> {
+  if (ref.kind === "task") await record(tx, { op: "removeFromList", taskId: ref.id });
+  else await record(tx, { op: "setFolderListRank", folderId: ref.id, rank: null });
+}
+
 /**
- * A drag, the queue or a new task: every rank typed on a card is erased and
- * the list order becomes `ids` (the visible list, top first), so positions
- * are what the user sees. Folder ranks stay.
+ * A drag, adding, removing or the queue: every rank typed on an item is
+ * erased and the list order becomes `refs` (the visible list, top first),
+ * so positions are what the user sees.
  */
-async function eraseCardRanks(tx: LocalTx, ids: readonly string[]): Promise<void> {
+async function eraseCardRanks(tx: LocalTx, refs: readonly ItemRef[]): Promise<void> {
   const placements = await tx.listPlacements();
-  if (placements.some((p) => p.userRank !== null && p.userRank !== undefined)) await record(tx, { op: "clearTaskRanks" });
-  const visible = placements.filter((p) => !isQueued(p));
-  const current = priorityOrder(await tx.listTasks(), visible).map((t) => t.id);
-  const wanted = ids.filter((id) => visible.some((p) => p.taskId === id));
+  const folders = await tx.listFolders();
+  const typed = placements.some((p) => p.userRank !== null && p.userRank !== undefined) || folders.some((f) => f.listUserRank !== null && f.listUserRank !== undefined);
+  if (typed) await record(tx, { op: "clearTaskRanks" });
+  const items = listItems(await tx.listTasks(), placements.filter((p) => !isQueued(p)), folders);
+  const current = items.map(refKey);
+  const keyOf = new Map(items.map((i) => [refKey(i), i.key]));
+  const wanted = refs.map(refKey).filter((k) => keyOf.has(k));
   const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((id, i) => id === b[i]);
   if (same(current, wanted)) return;
-  const keyOf = new Map(visible.map((p) => [p.taskId, p.rank]));
-  // One card moved: only its key changes (two devices moving different cards never conflict).
+  // One item moved: only its key changes (two devices moving different items never conflict).
   for (const x of wanted) {
     const others = wanted.filter((id) => id !== x);
     if (!same(current.filter((id) => id !== x), others)) continue;
-    const all = sortedRanks(visible.filter((p) => p.taskId !== x));
+    const all = others.map((k) => keyOf.get(k)!).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
     const next = others[wanted.indexOf(x)];
     const at = next === undefined ? all.length : all.indexOf(keyOf.get(next)!);
-    await record(tx, { op: "moveTask", taskId: x, rank: rankAt(all, at) });
+    await setKey(tx, refOf(x), rankAt(all, at));
     return;
   }
-  // Otherwise fresh keys in the wanted order (queued cards keep theirs: they are not in the list).
+  // Otherwise fresh keys in the wanted order.
   const keys: string[] = [];
-  for (const id of wanted) {
+  for (const k of wanted) {
     const key = rankAt(keys, keys.length);
     keys.push(key);
-    if (visible.find((p) => p.taskId === id)!.rank !== key) await record(tx, { op: "moveTask", taskId: id, rank: key });
+    if (keyOf.get(k) !== key) await setKey(tx, refOf(k), key);
   }
 }
+
+/** Make the visible list exactly `order` (top first, each item with the rank it should show). */
+async function writeList(tx: LocalTx, order: readonly (ItemRef & { rank: number })[]): Promise<void> {
+  await eraseCardRanks(tx, order);
+  const shown = new Map((await rankedIn(tx)).map((c) => [refKey(c), c]));
+  for (const want of order) {
+    const have = shown.get(refKey(want));
+    if (!have || want.rank === have.position) continue;
+    if (want.kind === "task") await record(tx, { op: "setTaskRank", taskId: want.id, userRank: want.rank });
+    else await record(tx, { op: "setFolderUserRank", folderId: want.id, userRank: want.rank });
+  }
+}
+
+/** Why "Add to list now" did nothing. */
+export type AddToListResult = { ok: true } | { ok: false; error: string };
 
 export class PriorityActions {
   private readonly deps: Deps;
@@ -407,48 +422,108 @@ export class PriorityActions {
   }
 
   /**
-   * Drop `taskId` so it ends up at `toIndex` of the list as shown (see
-   * `dropCard`). The dropped card beats what it was dropped above: a
-   * folder's group dropped under it moves down a step, and so does
-   * everything below (folder ranks included, in the TASKS tab too). Dropped
-   * inside a tied group it shares their rank. Dropped among its own folder's
-   * cards it only reorders them (or rejoins them, if it had left). A card
-   * dragged out of its folder's group leaves it alone: the folder keeps its
-   * rank. Ranks typed on cards are erased: positions become the new order.
+   * "Add to list now" (TASKS tab): the task or folder goes on top of the
+   * list shown (#1; press ✓ to score it). A folder takes in everything
+   * inside it that was on the list separately. Nothing happens, with a
+   * reason, when it is on the list already or inside a folder that is.
    */
-  async move(taskId: string, toIndex: number): Promise<void> {
+  async addToList(ref: ItemRef): Promise<AddToListResult> {
+    const result = await this.deps.store.write(async (tx): Promise<AddToListResult> => {
+      const tasks = await tx.listTasks();
+      const folders = await tx.listFolders();
+      const tree = buildFolderTree(folders, tasks);
+      const before = await rankedIn(tx);
+      if (ref.kind === "task") {
+        const task = tasks.find((t) => t.id === ref.id);
+        if (!task) return { ok: false, error: "That task was deleted" };
+        const by = coveringFolder(tree, { kind: "task", task });
+        if (by) return { ok: false, error: `Already on the list: inside "${by.name}"` };
+        const p = await tx.getPlacement(task.id);
+        if (p && !isQueued(p)) return { ok: false, error: "Already on the list" };
+        await record(tx, { op: "addTaskToList", taskId: task.id, rank: await topKey(tx) });
+      } else {
+        const folder = tree.get(ref.id);
+        if (!folder) return { ok: false, error: "That folder was deleted" };
+        const by = coveringFolder(tree, { kind: "folder", id: folder.id });
+        if (by) return { ok: false, error: `Already on the list: inside "${by.name}"` };
+        if (folder.listRank) return { ok: false, error: "Already on the list" };
+        // It takes in what is inside it (queued tasks keep waiting).
+        const inner = tree.descendants(folder.id);
+        const placements = new Map((await tx.listPlacements()).map((p) => [p.taskId, p]));
+        for (const f of [folder, ...inner]) {
+          for (const t of tree.tasks(f.id)) {
+            const p = placements.get(t.id);
+            if (p && !isQueued(p)) await record(tx, { op: "removeFromList", taskId: t.id });
+          }
+        }
+        for (const f of inner) if (f.listRank) await record(tx, { op: "setFolderListRank", folderId: f.id, rank: null });
+        await record(tx, { op: "setFolderListRank", folderId: folder.id, rank: await topKey(tx) });
+      }
+      await eraseCardRanks(tx, [ref, ...before.filter((c) => refKey(c) !== refKey(ref))]);
+      return { ok: true };
+    });
+    if (result.ok) this.deps.sync.requestSync();
+    return result;
+  }
+
+  /** ✕ on an item: it leaves the list (a task stays in the TASKS tab). Not scored until ✓. */
+  async remove(ref: ItemRef): Promise<void> {
+    const done = await this.deps.store.write(async (tx) => {
+      const before = await rankedIn(tx);
+      if (!before.some((c) => refKey(c) === refKey(ref))) return false;
+      await takeOff(tx, ref);
+      await eraseCardRanks(
+        tx,
+        before.filter((c) => refKey(c) !== refKey(ref)),
+      );
+      return true;
+    });
+    if (done) this.deps.sync.requestSync();
+  }
+
+  /** Empty the list shown (the queue keeps waiting). Scores keep the confirmed list until ✓. */
+  async empty(): Promise<void> {
+    const done = await this.deps.store.write(async (tx) => {
+      const before = await rankedIn(tx);
+      if (before.length === 0) return false;
+      for (const c of before) await takeOff(tx, c);
+      await eraseCardRanks(tx, []);
+      return true;
+    });
+    if (done) this.deps.sync.requestSync();
+  }
+
+  /**
+   * Drop the item `id` (a task or folder id) so it ends up at `toIndex` of
+   * the list as shown. Ranks typed on items are erased: positions become
+   * the new order.
+   */
+  async move(id: string, toIndex: number): Promise<void> {
     const moved = await this.deps.store.write(async (tx) => {
       const cards = await rankedIn(tx);
-      const from = cards.findIndex((c) => c.task.id === taskId);
+      const from = cards.findIndex((c) => c.id === id);
       if (from < 0) return false;
       const drop = dropCard(cards, from, toIndex);
       if (!drop) return false;
-      const card = cards[from]!;
-      if (drop.mode === "group" && card.source === "folder" && cards.some((c) => c !== card && c.folderId === card.folderId)) {
-        // Among its own folder's cards: they swap their order keys, nothing else changes.
-        const group = drop.order.filter((c) => c.source === "folder" && c.folderId === card.folderId);
-        return reorderGroup(tx, group);
-      }
-      await writeList(tx, drop.order, drop.folderRanks);
+      await writeList(tx, drop.order);
       return true;
     });
     if (moved) this.deps.sync.requestSync();
   }
 
   /**
-   * Type a rank on a card (1 up to the number of cards; ties allowed), or
-   * null to go back to its position. The card moves to sit with its rank;
-   * no other card is renumbered. A folder's rank still wins over it.
+   * Type a rank on an item (1 up to the number of items; ties allowed), or
+   * null to go back to its position. No other item is renumbered.
    */
-  async setRank(taskId: string, rank: number | null): Promise<void> {
+  async setRank(id: string, rank: number | null): Promise<void> {
     const done = await this.deps.store.write(async (tx) => {
       const cards = await rankedIn(tx);
-      const card = cards.find((c) => c.task.id === taskId);
+      const card = cards.find((c) => c.id === id);
       if (!card) return false;
       if (rank !== null) checkRank(rank, cards.length);
-      const p = await tx.getPlacement(taskId);
-      if ((p?.userRank ?? null) === rank) return false;
-      await record(tx, { op: "setTaskRank", taskId, userRank: rank });
+      if ((card.source === "card" ? card.rank : null) === rank) return false;
+      if (card.kind === "task") await record(tx, { op: "setTaskRank", taskId: id, userRank: rank });
+      else await record(tx, { op: "setFolderUserRank", folderId: id, userRank: rank });
       return true;
     });
     if (done) this.deps.sync.requestSync();
@@ -456,34 +531,30 @@ export class PriorityActions {
 
   /**
    * Pull a task out of the WAITING QUEUE (the bottom one, first in): it goes
-   * back into the visible list at the TOP (#1), so the last one pulled out
-   * is on top. Queued again later, it waits from zero. Not scored until
-   * the order is confirmed.
+   * back into the visible list at the TOP (#1). Not scored until confirmed.
    */
   async dequeue(taskId: string): Promise<void> {
     const done = await this.deps.store.write(async (tx) => {
       const p = await tx.getPlacement(taskId);
-      if (!p || p.queuedAt === null || p.queuedAt === undefined) return false;
+      if (!p || !isQueued(p)) return false;
       const before = await rankedIn(tx);
-      const rank = await rankInVisible(tx, taskId, 0);
-      if (rank === null) return false;
-      await record(tx, { op: "dequeueTask", taskId, rank });
-      await eraseCardRanks(tx, [taskId, ...before.map((c) => c.task.id)]);
+      await record(tx, { op: "dequeueTask", taskId, rank: await topKey(tx) });
+      await eraseCardRanks(tx, [{ kind: "task", id: taskId }, ...before]);
       return true;
     });
     if (done) this.deps.sync.requestSync();
   }
 
-  /** Drop a task into the WAITING QUEUE: it leaves the visible list and starts waiting from `now`. */
+  /** Drop a task card into the WAITING QUEUE: it leaves the visible list and starts waiting from `now`. Folder blocks can't wait. */
   async enqueue(taskId: string, now = Date.now()): Promise<void> {
     const queued = await this.deps.store.write(async (tx) => {
       const p = await tx.getPlacement(taskId);
-      if (!p || (p.queuedAt !== null && p.queuedAt !== undefined)) return false;
+      if (!p || isQueued(p)) return false;
       const before = await rankedIn(tx);
       await record(tx, { op: "queueTask", taskId, queuedAt: now });
       await eraseCardRanks(
         tx,
-        before.filter((c) => c.task.id !== taskId).map((c) => c.task.id),
+        before.filter((c) => !(c.kind === "task" && c.id === taskId)),
       );
       return true;
     });
@@ -493,12 +564,22 @@ export class PriorityActions {
   /**
    * The confirm icon: snapshot the visible list as it is now, time-stamped
    * `now`. From then on, scores are taken against it. Does nothing (false)
-   * when the list is empty or its order is the confirmed one already.
+   * when the list is empty or it is the order in force already.
    */
   async confirm(now = Date.now()): Promise<boolean> {
     const done = await this.deps.store.write((tx) => recordConfirmed(tx, now));
     if (done) this.deps.sync.requestSync();
     return done;
+  }
+
+  /**
+   * RESTORE a past list as the visible one (not confirmed: press ✓ to score
+   * it). Tasks and folders deleted since drop out; items shown now that are
+   * not in it leave the list.
+   */
+  async restoreList(list: PlanList, now = Date.now()): Promise<void> {
+    await this.deps.store.write((tx) => applyList(tx, list, now));
+    this.deps.sync.requestSync();
   }
 
   /**
@@ -510,16 +591,6 @@ export class PriorityActions {
    * away: then it is kept for the end of that one). A slot that ended
    * before any device saw it start changes nothing (scores still use it).
    */
-  /**
-   * RESTORE a past list as the visible one (not confirmed: press ✓ to score
-   * it). Tasks deleted since drop out, tasks made after it go on top, its
-   * queued tasks come out of the queue and the others are queued.
-   */
-  async restoreList(list: PlanList, now = Date.now()): Promise<void> {
-    await this.deps.store.write((tx) => applyList(tx, list, now));
-    this.deps.sync.requestSync();
-  }
-
   async applyDueSlots(now = Date.now()): Promise<boolean> {
     const done = await this.deps.store.write(async (tx) => {
       const slots = await tx.listSlots();
@@ -535,8 +606,8 @@ export class PriorityActions {
           const restore = carried ?? (await captureList(tx, now));
           carried = null;
           await applyList(tx, slot.list, now);
-          const { titles, ranks } = visibleOrder(await tx.listTasks(), await tx.listPlacements(), await tx.listFolders());
-          await record(tx, { op: "recordPriority", snapshot: { id: slot.id, at: slot.startMs, titles, ranks, confirmed: true } });
+          const order = visibleOrder(await tx.listTasks(), await tx.listPlacements(), await tx.listFolders());
+          await record(tx, { op: "recordPriority", snapshot: { id: slot.id, at: slot.startMs, ...order, confirmed: true } });
           await record(tx, { op: "saveSlot", slot: { ...slot, restore, restored: false } });
           changed = true;
         } else if (!running && started && !slot.restored) {
@@ -571,36 +642,6 @@ export class PriorityActions {
 }
 
 /**
- * Make the visible list exactly `order` (top first, each card with the rank
- * it should show): placement order, folder ranks (`folderRanks`), and for
- * every other card its own rank (a card shown apart from its ranked folder
- * gets `ownRank`; a rank that is not its position is typed on it).
- */
-async function writeList(tx: LocalTx, order: readonly RankedCard[], folderRanks: ReadonlyMap<string, number>): Promise<void> {
-  await eraseCardRanks(
-    tx,
-    order.map((c) => c.task.id),
-  );
-  for (const [folderId, rank] of folderRanks) {
-    const f = await tx.getFolder(folderId);
-    if (f && (f.priority ?? null) !== rank) await record(tx, { op: "setFolderPriority", folderId, priority: rank });
-  }
-  const now = new Map((await rankedIn(tx)).map((c) => [c.task.id, c]));
-  for (const want of order) {
-    const p = await tx.getPlacement(want.task.id);
-    const have = now.get(want.task.id);
-    if (!p || !have) continue;
-    if (want.source === "folder" && want.folderId === have.homeFolderId) {
-      if (p.ownRank) await record(tx, { op: "setTaskOwnRank", taskId: p.taskId, ownRank: false });
-      continue;
-    }
-    const own = have.homeFolderId !== null;
-    if (own !== !!p.ownRank) await record(tx, { op: "setTaskOwnRank", taskId: p.taskId, ownRank: own });
-    if (want.rank !== have.position) await record(tx, { op: "setTaskRank", taskId: p.taskId, userRank: want.rank });
-  }
-}
-
-/**
  * When a list is kept: `now`, or later than every task that exists (so only
  * tasks made after it count as new, even in the same millisecond).
  */
@@ -614,44 +655,30 @@ async function captureList(tx: LocalTx, now: number): Promise<PlanList> {
 }
 
 /**
- * Make a kept list the visible one: tasks deleted since are dropped (the
- * ranks below close up), tasks made after it was kept go on top, its tasks
- * waiting in the queue come out, and visible tasks not in it are queued.
+ * Make a kept list the visible one: tasks and folders deleted since are
+ * dropped (the ranks below close up, ties kept), its tasks waiting in the
+ * queue come out, and items shown now that are not in it leave the list.
  */
-async function applyList(tx: LocalTx, list: PlanList, now: number): Promise<void> {
-  const tasks = await tx.listTasks();
-  const placements = new Map((await tx.listPlacements()).map((p) => [p.taskId, p]));
-  const byId = new Map(tasks.map((t) => [t.id, t]));
-  const kept = list.entries.filter((e) => byId.has(e.taskId) && placements.has(e.taskId));
-  const inList = new Set(kept.map((e) => e.taskId));
-  const fresh = priorityOrder(tasks, [...placements.values()])
-    .filter((t) => !inList.has(t.id) && uuidv7Time(t.id) > list.savedAt)
-    .sort((a, b) => (a.id < b.id ? 1 : -1))
-    .map((t): PlanEntry => ({ taskId: t.id, title: t.title, rank: 1, folderId: null }));
-  const items = [...fresh, ...kept];
-  const ranked = closeUpRanks(items, new Set(items.slice(0, fresh.length)));
-  const ids = new Set(ranked.map((e) => e.taskId));
-
-  for (const e of ranked) {
-    const p = placements.get(e.taskId)!;
-    if (!isQueued(p)) continue;
-    const rank = await rankInVisible(tx, e.taskId, 0);
-    if (rank !== null) await record(tx, { op: "dequeueTask", taskId: e.taskId, rank });
+async function applyList(tx: LocalTx, list: PlanList, _now: number): Promise<void> {
+  const tasks = new Set((await tx.listTasks()).map((t) => t.id));
+  const folders = new Set((await tx.listFolders()).map((f) => f.id));
+  const refs = list.entries.flatMap((e): (ItemRef & { rank: number })[] => {
+    if (e.taskId) return tasks.has(e.taskId) ? [{ kind: "task", id: e.taskId, rank: e.rank }] : [];
+    return e.folderId && folders.has(e.folderId) ? [{ kind: "folder", id: e.folderId, rank: e.rank }] : [];
+  });
+  const order = closeUpRanks(refs);
+  const wanted = new Set(order.map(refKey));
+  for (const c of await rankedIn(tx)) if (!wanted.has(refKey(c))) await takeOff(tx, c);
+  for (const r of order) {
+    if (r.kind === "task") {
+      const p = await tx.getPlacement(r.id);
+      if (!p || isQueued(p)) await record(tx, { op: "addTaskToList", taskId: r.id, rank: await endKey(tx) });
+    } else {
+      const f = await tx.getFolder(r.id);
+      if (f && !f.listRank) await record(tx, { op: "setFolderListRank", folderId: r.id, rank: await endKey(tx) });
+    }
   }
-  for (const p of placements.values()) {
-    if (!isQueued(p) && !ids.has(p.taskId)) await record(tx, { op: "queueTask", taskId: p.taskId, queuedAt: now });
-  }
-  const folderRanks = new Map<string, number>();
-  for (const e of ranked) if (e.folderId && !folderRanks.has(e.folderId)) folderRanks.set(e.folderId, e.rank);
-  const order: RankedCard[] = ranked.map((e, i) => ({
-    task: byId.get(e.taskId)!,
-    rank: e.rank,
-    position: i + 1,
-    source: e.folderId ? "folder" : "card",
-    folderId: e.folderId,
-    homeFolderId: null,
-  }));
-  await writeList(tx, order, folderRanks);
+  await writeList(tx, order);
 }
 
 const hhmmLocal = (t: number) => {
@@ -673,8 +700,24 @@ export interface SlotInput {
   id?: string;
   startMs: number;
   endMs: number;
-  /** The list, best first. Ignored for a slot that already started (only its end can change). */
-  entries: readonly PlanEntry[];
+  /** The list, best first. Missing when changing a slot's time only (it keeps its list). */
+  entries?: readonly PlanEntry[];
+}
+
+/** The times of a slot, checked against the others; throws when refused. */
+function checkSlotTimes(slots: readonly PrioritySlot[], id: string | undefined, startMs: number, endMs: number, now: number): { old: PrioritySlot | undefined; running: boolean; start: number } {
+  const old = id ? slots.find((s) => s.id === id) : undefined;
+  if (id && !old) throw new ValidationError("That scheduled list was deleted");
+  const running = !!old && old.startMs <= now;
+  if (old && old.endMs <= now) throw new ValidationError("A past slot cannot be changed");
+  const start = running ? old.startMs : startMs;
+  if (!Number.isFinite(start) || !Number.isFinite(endMs)) throw new ValidationError("Pick a start and an end");
+  if (!running && start <= now) throw new ValidationError("The start must be in the future");
+  if (endMs <= now) throw new ValidationError("The end must be in the future");
+  if (endMs - start < MIN_SLOT_MS) throw new ValidationError("A slot must last at least a minute");
+  const clash = slots.find((s) => s.id !== id && s.startMs < endMs && start < s.endMs);
+  if (clash) throw new ValidationError(`Overlaps the scheduled list ${slotLabel(clash)}`);
+  return { old, running, start };
 }
 
 /**
@@ -692,30 +735,46 @@ export class SlotActions {
     const startMs = Math.trunc(input.startMs);
     const endMs = Math.trunc(input.endMs);
     const slot = await this.deps.store.write(async (tx) => {
-      const slots = await tx.listSlots();
-      const old = input.id ? slots.find((s) => s.id === input.id) : undefined;
-      if (input.id && !old) throw new ValidationError("That scheduled list was deleted");
-      const running = !!old && old.startMs <= now;
-      if (old && old.endMs <= now) throw new ValidationError("A past slot cannot be changed");
-      const start = running ? old.startMs : startMs;
-      if (!Number.isFinite(start) || !Number.isFinite(endMs)) throw new ValidationError("Pick a start and an end");
-      if (!running && start <= now) throw new ValidationError("The start must be in the future");
-      if (endMs <= now) throw new ValidationError("The end must be in the future");
-      if (endMs - start < MIN_SLOT_MS) throw new ValidationError("A slot must last at least a minute");
-      const clash = slots.find((s) => s.id !== input.id && s.startMs < endMs && start < s.endMs);
-      if (clash) throw new ValidationError(`Overlaps the scheduled list ${slotLabel(clash)}`);
+      const { old, running, start } = checkSlotTimes(await tx.listSlots(), input.id, startMs, endMs, now);
       let next: PrioritySlot;
-      if (running) next = { ...old, endMs };
+      if (running) next = { ...old!, endMs };
+      else if (old && !input.entries) next = { ...old, startMs: start, endMs };
       else {
-        if (input.entries.length === 0) throw new ValidationError("Put at least one task in the list");
+        const entries = input.entries ?? [];
+        if (entries.length === 0) throw new ValidationError("Put at least one task or folder in the list");
         next = {
           id: old?.id ?? uuidv7(now),
           startMs: start,
           endMs,
-          list: { savedAt: await savedAtFor(tx, now), entries: input.entries.map((e) => ({ ...e })) },
+          list: { savedAt: await savedAtFor(tx, now), entries: entries.map((e) => ({ ...e })) },
         };
       }
       await record(tx, { op: "saveSlot", slot: next });
+      return next;
+    });
+    this.deps.sync.requestSync();
+    await this.deps.priority.applyDueSlots(now);
+    return slot;
+  }
+
+  /**
+   * The schedule icon in PRIORITY: the list shown becomes a SCHEDULED list
+   * from `startMs` to `endMs` (no ✓), and the screen goes back to the list
+   * in force now (if one is: a list was confirmed before).
+   */
+  async scheduleShown(startMs: number, endMs: number, now = Date.now()): Promise<PrioritySlot> {
+    const slot = await this.deps.store.write(async (tx) => {
+      const slots = await tx.listSlots();
+      const { start } = checkSlotTimes(slots, undefined, Math.trunc(startMs), Math.trunc(endMs), now);
+      const entries = planEntries(await rankedIn(tx));
+      if (entries.length === 0) throw new ValidationError("The list is empty: add something from the Tasks tab first");
+      const next: PrioritySlot = { id: uuidv7(now), startMs: start, endMs: Math.trunc(endMs), list: { savedAt: await savedAtFor(tx, now), entries } };
+      await record(tx, { op: "saveSlot", slot: next });
+      const running = inForceAt(effectiveHistory(await tx.listHistory(), slots), now);
+      if (running) {
+        const back = snapshotList(running, await tx.listTasks(), await tx.listFolders(), now);
+        await applyList(tx, back, now);
+      }
       return next;
     });
     this.deps.sync.requestSync();
@@ -748,19 +807,6 @@ export class SlotActions {
       await this.deps.priority.applyDueSlots(now);
     }
   }
-}
-
-/** A folder-ranked group dragged among itself: its cards swap their order keys, nothing else changes. */
-async function reorderGroup(tx: LocalTx, group: readonly RankedCard[]): Promise<boolean> {
-  const placements = new Map((await tx.listPlacements()).map((p) => [p.taskId, p]));
-  const keys = group.map((c) => placements.get(c.task.id)!.rank).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-  let changed = false;
-  for (const [i, c] of group.entries()) {
-    if (placements.get(c.task.id)!.rank === keys[i]) continue;
-    await record(tx, { op: "moveTask", taskId: c.task.id, rank: keys[i]! });
-    changed = true;
-  }
-  return changed;
 }
 
 /** A typed rank: a whole number from 1 up to `cards` (at least 1). */

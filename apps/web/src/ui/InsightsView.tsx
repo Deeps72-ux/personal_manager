@@ -15,6 +15,7 @@ import {
   type Span,
   type Window,
 } from "../core/insights.ts";
+import { activityFolders } from "../core/folders.ts";
 import { useActivityHue } from "./colors.ts";
 import { ChevronLeft, ChevronRight } from "./icons.tsx";
 import { useLive } from "./services.tsx";
@@ -61,7 +62,8 @@ export function InsightsView() {
           s.store.timerStart(),
         ]);
         const history = effectiveHistory(raw, slots);
-        return { focus: focusPoints(entries, timerStart, Date.now()), deviation: deviationPoints(entries, history) };
+        const foldersOf = activityFolders(await s.store.listFolders(), await s.store.listTasks());
+        return { focus: focusPoints(entries, timerStart, Date.now()), deviation: deviationPoints(entries, history, foldersOf) };
       },
       [from, to],
     ) ?? EMPTY;

@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
-import { activityKey, dayBounds, type Day, type Folder, type PlanList, type Placement, type PrioritySlot, type PrioritySnapshot, type Task } from "@pm/shared";
+import { activityKey, dayBounds, type Day, type Folder, type PlanList, type PrioritySlot, type PrioritySnapshot, type Task } from "@pm/shared";
 import { periodList, periodsForDay, priorityPeriods, type DayPeriod, type PeriodKind, type PriorityPeriod } from "../core/periods.ts";
-import { pad2, rankedList } from "../core/views.ts";
+import { pad2 } from "../core/views.ts";
 import { useActivityHue } from "./colors.ts";
-import { XIcon } from "./icons.tsx";
-import { ScheduleView, type ScheduleStart } from "./ScheduleView.tsx";
+import { FolderIcon, XIcon } from "./icons.tsx";
+import { ScheduleDialog, type ScheduleStart } from "./ScheduleView.tsx";
 import { useLive, useServices } from "./services.tsx";
 
 const clock = (t: number) => {
@@ -44,7 +44,6 @@ export function DayPriority({ day }: { day: Day }) {
       history: await s.store.listHistory(),
       slots: await s.store.listSlots(),
       tasks: await s.store.listTasks(),
-      placements: await s.store.listPlacements(),
       folders: await s.store.listFolders(),
     }),
     [],
@@ -138,7 +137,7 @@ export function DayPriority({ day }: { day: Day }) {
           }}
         />
       )}
-      {schedule && <ScheduleView start={schedule} onClose={() => setSchedule(null)} />}
+      {schedule && <ScheduleDialog start={schedule} onClose={() => setSchedule(null)} />}
     </div>
   );
 }
@@ -147,7 +146,6 @@ interface Data {
   history: PrioritySnapshot[];
   slots: PrioritySlot[];
   tasks: Task[];
-  placements: Placement[];
   folders: Folder[];
 }
 
@@ -174,9 +172,17 @@ function PeriodDetail({
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  const homeOf = new Map(rankedList(data.tasks, data.placements, data.folders).map((c) => [c.task.id, c.homeFolderId]));
-  const list = periodList(p, data.slots, data.tasks, homeOf);
-  const alive = new Set(data.tasks.map((t) => activityKey(t.title)));
+  const list = periodList(p, data.slots, data.tasks, data.folders);
+  const taskIds = new Set(data.tasks.map((t) => t.id));
+  const folderIds = new Set(data.folders.map((f) => f.id));
+  const titles = new Set(data.tasks.map((t) => activityKey(t.title)));
+  const isFolder = (i: number) => !!p.folderIds?.[i];
+  const alive = (i: number) => {
+    const f = p.folderIds?.[i];
+    if (f) return folderIds.has(f);
+    const t = p.taskIds?.[i];
+    return t ? taskIds.has(t) : titles.has(activityKey(p.titles[i]!));
+  };
   const when =
     p.toMs === null ? `${longWhen(p.fromMs)} – now` : `${longWhen(p.fromMs)} – ${new Date(p.toMs).toDateString() === new Date(p.fromMs).toDateString() ? clock(p.toMs) : longWhen(p.toMs)}`;
 
@@ -205,10 +211,17 @@ function PeriodDetail({
         <p className="period-when">{when}</p>
         <ol className="period-list" aria-label="Ranked list">
           {p.titles.map((t, i) => (
-            <li key={`${t}:${i}`} className={alive.has(activityKey(t)) ? "" : "gone"}>
+            <li key={`${t}:${i}`} className={alive(i) ? "" : "gone"}>
               <span className="period-rank">#{p.ranks[i]}</span>
-              <span className="period-title">{t}</span>
-              {!alive.has(activityKey(t)) && <span className="muted period-gone">deleted</span>}
+              <span className="period-title">
+                {isFolder(i) && (
+                  <span className="period-folder" aria-label="Folder">
+                    <FolderIcon />
+                  </span>
+                )}
+                {t}
+              </span>
+              {!alive(i) && <span className="muted period-gone">deleted</span>}
             </li>
           ))}
         </ol>
@@ -219,8 +232,8 @@ function PeriodDetail({
         ) : asking ? (
           <div className="period-ask">
             <p>
-              Replace the list shown in Priority with this one? Tasks deleted since drop out, newer tasks go on top, and
-              tasks not in it go to the waiting queue. Scores keep the last confirmed list until you press ✓.
+              Replace the list shown in Priority with this one? Tasks and folders deleted since drop out, and what is on
+              the list now but not in this one leaves it. Scores keep the last confirmed list until you press ✓.
             </p>
             <div className="row">
               <button type="button" className="primary" disabled={busy || list.entries.length === 0} onClick={() => void restore()}>
@@ -241,7 +254,7 @@ function PeriodDetail({
             </button>
           </div>
         )}
-        {list.entries.length === 0 && <p className="hint">None of these tasks exist any more.</p>}
+        {list.entries.length === 0 && <p className="hint">None of these tasks or folders exist any more.</p>}
       </div>
     </div>
   );

@@ -54,9 +54,14 @@ export type Task = z.infer<typeof TaskSchema>;
  * A folder whose parent no longer exists (deleted on another device) shows
  * at the top level. `top`: it sits in its parent's "recent" area, mixed with
  * recent tasks and above the other folders (new and moved-in folders do,
- * until dragged out). `priority`: a PRIORITY rank the user gave the folder:
- * every task inside it (at any depth) takes it, the nearest ranked folder
- * winning. Missing/null = none.
+ * until dragged out).
+ *
+ * `listRank`: the folder is ON THE PRIORITY LIST as one block, at this order
+ * key (the same key space as placements' `rank`, so blocks and task cards
+ * interleave). Missing/null = not on the list. `listUserRank`: a rank typed
+ * on the block (ties allowed); missing/null = its position. While a folder
+ * is on the list, nothing inside it is shown on the list separately.
+ * `priority`: a rank older versions gave from the TASKS tab; ignored.
  */
 export const FolderSchema = z.strictObject({
   id: IdSchema,
@@ -65,13 +70,17 @@ export const FolderSchema = z.strictObject({
   rank: RankSchema,
   top: z.boolean().nullish(),
   priority: z.int().min(1).max(MAX_PRIORITY_RANK).nullish(),
+  listRank: RankSchema.nullish(),
+  listUserRank: z.int().min(1).max(MAX_PRIORITY_RANK).nullish(),
 });
 export type Folder = z.infer<typeof FolderSchema>;
 
 const EpochMs = z.int().min(0).max(2 ** 48 - 1);
 
 /**
- * Where a task sits in the PRIORITY list (separate from Task: SRP).
+ * Where a task sits in the PRIORITY list (separate from Task: SRP). A task
+ * with no placement is not on the list (nor in the queue): it is only in
+ * the TASKS tab until added with "Add to list now".
  * `queuedAt`: when the task was dropped into the WAITING QUEUE (epoch ms).
  * A queued task leaves the visible priority list but keeps its rank. The
  * queue is never part of the scoring order. Missing/null = not queued.
@@ -142,6 +151,11 @@ export type TaskPatch = z.infer<typeof TaskPatchSchema>;
  *
  * `ranks`: the rank of each title (same order, ties allowed). Missing/null
  * = an older snapshot: each title's rank is its position.
+ *
+ * `taskIds` / `folderIds`: what each title was (same order): a task card
+ * (its task id) or a FOLDER block (its folder id; a log of any task inside
+ * that folder counts as its rank). Missing/null = an older snapshot: every
+ * title is a task, matched by title.
  */
 export const PrioritySnapshotSchema = z
   .strictObject({
@@ -150,21 +164,28 @@ export const PrioritySnapshotSchema = z
     titles: z.array(Title).max(2000),
     confirmed: z.boolean().nullish(),
     ranks: z.array(z.int().min(1).max(MAX_PRIORITY_RANK)).max(2000).nullish(),
+    taskIds: z.array(IdSchema.nullable()).max(2000).nullish(),
+    folderIds: z.array(IdSchema.nullable()).max(2000).nullish(),
   })
-  .refine((s) => !s.ranks || s.ranks.length === s.titles.length, "ranks must match titles");
+  .refine((s) => !s.ranks || s.ranks.length === s.titles.length, "ranks must match titles")
+  .refine((s) => !s.taskIds || s.taskIds.length === s.titles.length, "taskIds must match titles")
+  .refine((s) => !s.folderIds || s.folderIds.length === s.titles.length, "folderIds must match titles");
 export type PrioritySnapshot = z.infer<typeof PrioritySnapshotSchema>;
 
 /**
- * One card of a list kept for later (a SCHEDULED slot, or the list to go
- * back to when a slot ends). `folderId`: the folder whose rank the card
- * carries (its group); null = the card's own rank.
+ * One item of a list kept for later (a SCHEDULED slot, or the list to go
+ * back to when a slot ends): a task card (`taskId`) or a FOLDER block
+ * (`taskId` null, `folderId` = the folder). Older lists may have both: a
+ * task card that carried its folder's rank; it counts as the task card.
  */
-export const PlanEntrySchema = z.strictObject({
-  taskId: IdSchema,
-  title: Title,
-  rank: z.int().min(1).max(MAX_PRIORITY_RANK),
-  folderId: IdSchema.nullable(),
-});
+export const PlanEntrySchema = z
+  .strictObject({
+    taskId: IdSchema.nullable(),
+    title: Title,
+    rank: z.int().min(1).max(MAX_PRIORITY_RANK),
+    folderId: IdSchema.nullable(),
+  })
+  .refine((e) => e.taskId !== null || e.folderId !== null, "an entry is a task or a folder");
 export type PlanEntry = z.infer<typeof PlanEntrySchema>;
 
 /** A list kept for later: its cards best first, and when it was taken (tasks made after it go on top). */

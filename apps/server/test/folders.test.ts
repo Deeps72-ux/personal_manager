@@ -119,6 +119,8 @@ describe("migration 005", () => {
     db.exec("DROP TABLE priority_slots");
     db.exec("ALTER TABLE placements DROP COLUMN own_rank");
     db.exec("ALTER TABLE placements DROP COLUMN user_rank");
+    db.exec("ALTER TABLE priority_history DROP COLUMN folder_ids");
+    db.exec("ALTER TABLE priority_history DROP COLUMN task_ids");
     db.exec("ALTER TABLE priority_history DROP COLUMN ranks");
     db.exec("ALTER TABLE tasks DROP COLUMN folder_top");
     db.exec("ALTER TABLE tasks DROP COLUMN folder_rank");

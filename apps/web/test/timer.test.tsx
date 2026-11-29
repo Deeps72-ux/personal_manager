@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { todayLocal, uuidv7 } from "@pm/shared";
 import { MemoryStore } from "../src/adapters/memory-store.ts";
-import { LogActions, TaskActions, TimerActions } from "../src/core/actions.ts";
+import { LogActions, PriorityActions, TaskActions, TimerActions } from "../src/core/actions.ts";
 import { chipText } from "../src/core/views.ts";
 import { ServicesProvider, type Services } from "../src/ui/services.tsx";
 import { formatElapsed } from "../src/ui/timer-store.ts";
@@ -29,7 +29,16 @@ async function renderTimer(startedAt?: number) {
   const store = new MemoryStore();
   const sync = { requestSync: () => undefined };
   const logs = new LogActions({ store, sync });
-  const tasks = new TaskActions({ store, sync });
+  const raw = new TaskActions({ store, sync });
+  const priority = new PriorityActions({ store, sync });
+  // As the user does: make a task, then "Add to list now" (it goes on top).
+  const tasks = {
+    create: async (input: Parameters<TaskActions["create"]>[0]) => {
+      const t = await raw.create(input);
+      await priority.addToList({ kind: "task", id: t.id });
+      return t;
+    },
+  };
   const timer = new TimerActions({ store, sync });
   if (startedAt !== undefined) await timer.restart(startedAt);
   render(
@@ -38,7 +47,7 @@ async function renderTimer(startedAt?: number) {
     </ServicesProvider>,
   );
   await act(async () => undefined); // let the start load
-  return { store, tasks, timer };
+  return { store, tasks, raw, timer };
 }
 const card = (title: string) => screen.getByRole("button", { name: title });
 const barText = () => (bar() as HTMLInputElement).value;
@@ -296,6 +305,16 @@ describe("TimerView task cards", () => {
     await act(async () => undefined);
     const items = within(screen.getByRole("list", { name: "Tasks" })).getAllByRole("button");
     expect(items.map((b) => b.textContent)).toEqual(["A", "B", "C"]);
+  });
+
+  it("tasks not on the list are offered too, after the list and the queue", async () => {
+    const app = await renderTimer();
+    await act(() => app.tasks.create({ title: "Listed" }));
+    await act(() => app.raw.create({ title: "Loose" }));
+    enter();
+    await act(async () => undefined);
+    const items = within(screen.getByRole("list", { name: "Tasks" })).getAllByRole("button");
+    expect(items.map((b) => b.textContent)).toEqual(["Listed", "Loose"]);
   });
 });
 

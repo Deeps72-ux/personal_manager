@@ -85,9 +85,48 @@ export const changeHandlers: ChangeHandlers = {
     if (await repos.tasks.get(userId, task.id)) return applied; // resend: already there
     if (await repos.changeLog.wasDeleted(userId, "tasks", task.id)) return ignored("deleted");
     await repos.tasks.insert(userId, task);
-    await repos.placements.insert(userId, { taskId: task.id, rank });
     await repos.changeLog.append(userId, "tasks", task.id, "upsert", nowMs);
-    await repos.changeLog.append(userId, "placements", task.id, "upsert", nowMs);
+    if (rank !== null && rank !== undefined) {
+      // An older device: new tasks went on the list.
+      await repos.placements.insert(userId, { taskId: task.id, rank });
+      await repos.changeLog.append(userId, "placements", task.id, "upsert", nowMs);
+    }
+    return applied;
+  },
+
+  async addTaskToList(repos, { userId, nowMs }, { taskId, rank }) {
+    if (!(await repos.tasks.get(userId, taskId))) return missingTask(repos, userId, taskId);
+    if (await repos.placements.get(userId, taskId)) {
+      await repos.placements.setRank(userId, taskId, rank);
+      await repos.placements.setQueuedAt(userId, taskId, null);
+      await repos.placements.setUserRank(userId, taskId, null);
+    } else {
+      await repos.placements.insert(userId, { taskId, rank });
+    }
+    await repos.changeLog.append(userId, "placements", taskId, "upsert", nowMs);
+    return applied;
+  },
+
+  async removeFromList(repos, { userId, nowMs }, { taskId }) {
+    if (!(await repos.placements.get(userId, taskId))) {
+      return (await repos.tasks.get(userId, taskId)) ? applied : missingTask(repos, userId, taskId);
+    }
+    await repos.placements.delete(userId, taskId);
+    await repos.changeLog.append(userId, "placements", taskId, "delete", nowMs);
+    return applied;
+  },
+
+  async setFolderListRank(repos, { userId, nowMs }, { folderId, rank }) {
+    if (!(await repos.folders.get(userId, folderId))) return missingFolder(repos, userId, folderId);
+    await repos.folders.setListRank(userId, folderId, rank);
+    await repos.changeLog.append(userId, "folders", folderId, "upsert", nowMs);
+    return applied;
+  },
+
+  async setFolderUserRank(repos, { userId, nowMs }, { folderId, userRank }) {
+    if (!(await repos.folders.get(userId, folderId))) return missingFolder(repos, userId, folderId);
+    await repos.folders.setListUserRank(userId, folderId, userRank);
+    await repos.changeLog.append(userId, "folders", folderId, "upsert", nowMs);
     return applied;
   },
 
@@ -206,6 +245,9 @@ export const changeHandlers: ChangeHandlers = {
   async clearTaskRanks(repos, { userId, nowMs }) {
     for (const taskId of await repos.placements.clearUserRanks(userId)) {
       await repos.changeLog.append(userId, "placements", taskId, "upsert", nowMs);
+    }
+    for (const folderId of await repos.folders.clearListUserRanks(userId)) {
+      await repos.changeLog.append(userId, "folders", folderId, "upsert", nowMs);
     }
     return applied;
   },

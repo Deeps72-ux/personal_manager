@@ -15,6 +15,7 @@ import {
   HiddenActivitySchema,
   IdSchema,
   LogEntrySchema,
+  MAX_PRIORITY_RANK,
   PlacementSchema,
   PrioritySlotSchema,
   PrioritySnapshotSchema,
@@ -37,8 +38,16 @@ export const SYNC_LIMITS = {
 const base = { changeId: IdSchema };
 
 export const ChangeSchema = z.discriminatedUnion("op", [
-  /** New task + its placement (at the top), created together. */
-  z.strictObject({ ...base, op: z.literal("createTask"), task: TaskSchema, rank: RankSchema }),
+  /** New task; with `rank` (older versions) also its placement. New tasks are not on the priority list. */
+  z.strictObject({ ...base, op: z.literal("createTask"), task: TaskSchema, rank: RankSchema.nullish() }),
+  /** Put a task on the PRIORITY list at `rank` (out of the queue, no typed rank). */
+  z.strictObject({ ...base, op: z.literal("addTaskToList"), taskId: IdSchema, rank: RankSchema }),
+  /** Take a task off the PRIORITY list (and out of the queue): its placement is deleted. */
+  z.strictObject({ ...base, op: z.literal("removeFromList"), taskId: IdSchema }),
+  /** Put a folder on the PRIORITY list as one block at `rank`, or move it there. */
+  z.strictObject({ ...base, op: z.literal("setFolderListRank"), folderId: IdSchema, rank: RankSchema.nullable() }),
+  /** A rank typed on a folder block (null = back to its position). */
+  z.strictObject({ ...base, op: z.literal("setFolderUserRank"), folderId: IdSchema, userRank: z.int().min(1).max(MAX_PRIORITY_RANK).nullable() }),
   /** Field-level patch: only changed fields travel, so edits merge. */
   z.strictObject({ ...base, op: z.literal("updateTask"), taskId: IdSchema, patch: TaskPatchSchema }),
   /** Hard delete of task + placement. Logs are untouched. */
@@ -56,9 +65,9 @@ export const ChangeSchema = z.discriminatedUnion("op", [
   z.strictObject({ ...base, op: z.literal("hideActivity"), hidden: HiddenActivitySchema }),
   /** Show it again. */
   z.strictObject({ ...base, op: z.literal("unhideActivity"), hiddenId: IdSchema }),
-  /** Erase every rank typed on cards (a drag, queueing or new task did it). */
+  /** Erase every rank typed on cards and folder blocks (a drag, queueing or adding did it). */
   z.strictObject({ ...base, op: z.literal("clearTaskRanks") }),
-  /** A folder's PRIORITY rank, given to every task inside it (null = none). */
+  /** Older versions: a folder's rank from the TASKS tab. Kept so old outboxes still sync; ignored. */
   z.strictObject({ ...base, op: z.literal("setFolderPriority"), folderId: IdSchema, priority: FolderSchema.shape.priority.unwrap().nullable() }),
   z.strictObject({ ...base, op: z.literal("createLog"), entry: LogEntrySchema }),
   z.strictObject({ ...base, op: z.literal("deleteLog"), logId: IdSchema }),

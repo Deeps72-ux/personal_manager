@@ -12,8 +12,24 @@ export async function applyChangeLocally(tx: LocalTx, change: Change): Promise<v
   switch (change.op) {
     case "createTask":
       await tx.putTask(change.task);
-      await tx.putPlacement({ taskId: change.task.id, rank: change.rank });
+      if (change.rank !== null && change.rank !== undefined) await tx.putPlacement({ taskId: change.task.id, rank: change.rank });
       return;
+    case "addTaskToList":
+      if (await tx.getTask(change.taskId)) await tx.putPlacement({ taskId: change.taskId, rank: change.rank });
+      return;
+    case "removeFromList":
+      await tx.deletePlacement(change.taskId);
+      return;
+    case "setFolderListRank": {
+      const f = await tx.getFolder(change.folderId);
+      if (f) await tx.putFolder({ ...f, listRank: change.rank, ...(change.rank === null ? { listUserRank: null } : {}) });
+      return;
+    }
+    case "setFolderUserRank": {
+      const f = await tx.getFolder(change.folderId);
+      if (f) await tx.putFolder({ ...f, listUserRank: change.userRank });
+      return;
+    }
     case "updateTask": {
       const task = await tx.getTask(change.taskId);
       if (task) await tx.putTask(patchTask(task, change.patch));
@@ -61,6 +77,9 @@ export async function applyChangeLocally(tx: LocalTx, change: Change): Promise<v
     case "clearTaskRanks":
       for (const p of await tx.listPlacements()) {
         if (p.userRank !== null && p.userRank !== undefined) await tx.putPlacement({ ...p, userRank: null });
+      }
+      for (const f of await tx.listFolders()) {
+        if (f.listUserRank !== null && f.listUserRank !== undefined) await tx.putFolder({ ...f, listUserRank: null });
       }
       return;
     case "setFolderPriority": {

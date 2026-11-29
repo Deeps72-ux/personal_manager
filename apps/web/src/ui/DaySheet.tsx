@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { effectiveHistory, formatPercent, formatSeconds, hasTextAfterSeparator, LIMITS, ONE_ACTIVITY_ERROR, sumSeconds, type Day } from "@pm/shared";
 import { logSlices } from "../core/insights.ts";
+import { activityFolders } from "../core/folders.ts";
 import { daySegments, openIndexAt, piecesToLog, TIMER_LABEL, type Segment } from "../core/split.ts";
 import { dayLayout, knownSpan } from "../core/timeline.ts";
 import { chipText, filterPicks, formatDayLong, pad2, pickOrder } from "../core/views.ts";
@@ -37,6 +38,7 @@ export function DaySheet({ day, onBack }: { day: Day; onBack: () => void }) {
   const entries = useLive((s) => s.store.listLogsForDay(day), [day]);
   const timerStart = useLive((s) => s.store.timerStart(), []);
   const history = useLive(async (s) => effectiveHistory(await s.store.listHistory(), await s.store.listSlots()), []);
+  const foldersOf = useLive(async (s) => activityFolders(await s.store.listFolders(), await s.store.listTasks()), []);
   const tasks = useLive(async (s) => pickOrder(await s.store.listTasks(), await s.store.listPlacements(), await s.store.listFolders()), []);
   const purgedBefore = useLive((s) => s.store.purgedBefore(), []);
   const folderName = useFolderName();
@@ -221,7 +223,7 @@ export function DaySheet({ day, onBack }: { day: Day; onBack: () => void }) {
       {entries && entries.length === 0 && <p className="empty">Nothing logged for this day yet.</p>}
       <ul className="entries">
         {sorted.flatMap(({ e, span }) => {
-          const slices = logSlices(e, history ?? []);
+          const slices = logSlices(e, history ?? [], foldersOf);
           const del = (
             <button
               className="icon"

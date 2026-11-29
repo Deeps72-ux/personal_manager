@@ -61,6 +61,11 @@ export interface FolderRepository {
   rename(userId: string, id: string, name: string): Promise<void>;
   move(userId: string, id: string, parentId: string | null, rank: string, top: boolean): Promise<void>;
   setPriority(userId: string, id: string, priority: number | null): Promise<void>;
+  /** On the PRIORITY list at `rank` (null = off it, typed rank cleared too). */
+  setListRank(userId: string, id: string, rank: string | null): Promise<void>;
+  setListUserRank(userId: string, id: string, userRank: number | null): Promise<void>;
+  /** Erase every rank typed on folder blocks; returns the folder ids that had one. */
+  clearListUserRanks(userId: string): Promise<string[]>;
   delete(userId: string, id: string): Promise<void>;
 }
 

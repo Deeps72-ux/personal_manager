@@ -10,6 +10,8 @@ const toFolder = (r: Row): Folder => ({
   rank: r.rank as string,
   top: r.top === 1,
   ...(r.priority === null || r.priority === undefined ? {} : { priority: Number(r.priority) }),
+  ...(r.list_rank === null || r.list_rank === undefined ? {} : { listRank: r.list_rank as string }),
+  ...(r.list_user_rank === null || r.list_user_rank === undefined ? {} : { listUserRank: Number(r.list_user_rank) }),
 });
 
 export class SqliteFolderRepository implements FolderRepository {
@@ -34,8 +36,10 @@ export class SqliteFolderRepository implements FolderRepository {
 
   async insert(userId: string, f: Folder) {
     this.db
-      .prepare("INSERT INTO folders (user_id, id, name, parent_id, rank, top, priority) VALUES (?, ?, ?, ?, ?, ?, ?)")
-      .run(userId, f.id, f.name, f.parentId, f.rank, f.top ? 1 : 0, f.priority ?? null);
+      .prepare(
+        "INSERT INTO folders (user_id, id, name, parent_id, rank, top, priority, list_rank, list_user_rank) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      )
+      .run(userId, f.id, f.name, f.parentId, f.rank, f.top ? 1 : 0, f.priority ?? null, f.listRank ?? null, f.listUserRank ?? null);
   }
 
   async rename(userId: string, id: string, name: string) {
@@ -50,6 +54,24 @@ export class SqliteFolderRepository implements FolderRepository {
 
   async setPriority(userId: string, id: string, priority: number | null) {
     this.db.prepare("UPDATE folders SET priority = ? WHERE user_id = ? AND id = ?").run(priority, userId, id);
+  }
+
+  async setListRank(userId: string, id: string, rank: string | null) {
+    // Off the list: its typed rank goes too.
+    this.db
+      .prepare("UPDATE folders SET list_rank = ?, list_user_rank = CASE WHEN ? IS NULL THEN NULL ELSE list_user_rank END WHERE user_id = ? AND id = ?")
+      .run(rank, rank, userId, id);
+  }
+
+  async setListUserRank(userId: string, id: string, userRank: number | null) {
+    this.db.prepare("UPDATE folders SET list_user_rank = ? WHERE user_id = ? AND id = ?").run(userRank, userId, id);
+  }
+
+  async clearListUserRanks(userId: string) {
+    const rows = this.db
+      .prepare("UPDATE folders SET list_user_rank = NULL WHERE user_id = ? AND list_user_rank IS NOT NULL RETURNING id")
+      .all(userId) as Row[];
+    return rows.map((r) => r.id as string);
   }
 
   async delete(userId: string, id: string) {

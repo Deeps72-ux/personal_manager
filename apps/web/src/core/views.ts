@@ -15,7 +15,7 @@ import {
   type Placement,
   type Task,
 } from "@pm/shared";
-import { buildFolderTree } from "./folders.ts";
+import { buildFolderTree, type FolderTree } from "./folders.ts";
 
 /** Every placed task in rank order (id tie-break), queued ones included. Same on every device. */
 export function priorityOrder(tasks: readonly Task[], placements: readonly Placement[]): Task[] {
@@ -35,93 +35,87 @@ export interface QueuedTask {
 }
 
 /**
- * One card of the visible PRIORITY list with its rank:
- *   - `folder`:   the nearest folder above it that has a rank gives it
- *                 (`folderId` = that folder), unless the card left that
- *                 folder's group (its placement's `ownRank`),
- *   - `card`:     else a rank the user typed on the card,
- *   - `position`: else its position in the list order (1 = first).
- * Ranks can tie. `position` never changes when ranks are typed: only drags,
- * the queue and new tasks reorder the list (and erase typed ranks).
- * `homeFolderId`: the nearest ranked folder above the card, even when it
- * left that folder's group (dragging it back among them rejoins it).
+ * What is on the PRIORITY list: the visible task cards (placements not
+ * queued) and the FOLDER blocks (folders with a `listRank`), by their order
+ * key. While a folder is on the list, nothing inside it (tasks or folders,
+ * at any depth) shows separately: the folder covers it.
  */
-export interface RankedCard {
-  task: Task;
+export interface ListItem {
+  kind: "task" | "folder";
+  /** The task's or the folder's id. */
+  id: string;
+  /** Its order key (placement rank, or the folder's list rank). */
+  key: string;
+  title: string;
+  task: Task | null;
+  folder: Folder | null;
+  /** A rank typed on it (null = its position). */
+  userRank: number | null;
+}
+
+/** The nearest folder on the list that `item` is inside (null = not covered). */
+export function coveringFolder(tree: FolderTree, item: { kind: "task"; task: Task } | { kind: "folder"; id: string }): Folder | null {
+  let id = item.kind === "task" ? tree.folderOf(item.task) : tree.parentOf(item.id);
+  let found: Folder | null = null;
+  for (; id !== null; id = tree.parentOf(id)) {
+    const f = tree.get(id)!;
+    if (f.listRank) found = f; // the outermost one wins
+  }
+  return found;
+}
+
+export function listItems(tasks: readonly Task[], visible: readonly Placement[], folders: readonly Folder[]): ListItem[] {
+  const tree = buildFolderTree(folders, tasks);
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  const items: ListItem[] = [];
+  for (const p of visible) {
+    const task = byId.get(p.taskId);
+    if (!task || coveringFolder(tree, { kind: "task", task })) continue;
+    items.push({ kind: "task", id: task.id, key: p.rank, title: task.title, task, folder: null, userRank: p.userRank ?? null });
+  }
+  for (const f of folders) {
+    if (!f.listRank || coveringFolder(tree, { kind: "folder", id: f.id })) continue;
+    items.push({ kind: "folder", id: f.id, key: f.listRank, title: f.name, task: null, folder: f, userRank: f.listUserRank ?? null });
+  }
+  return items.sort((a, b) => compareRanked({ id: a.id, rank: a.key }, { id: b.id, rank: b.key }));
+}
+
+/**
+ * One item of the visible PRIORITY list with its rank: a rank typed on it
+ * (`card`), else its position in the list order (`position`, 1 = first).
+ * Ranks can tie. `position` never changes when ranks are typed: only drags,
+ * adding, removing and the queue reorder the list (and erase typed ranks).
+ */
+export interface RankedCard extends ListItem {
   rank: number;
   position: number;
-  source: "folder" | "card" | "position";
-  folderId: string | null;
-  homeFolderId: string | null;
+  source: "card" | "position";
 }
 
-/**
- * Display order: by rank; on a tie, folder-ranked cards first, each folder's
- * cards together; then by position.
- */
+/** Display order: by rank, then by position. */
 export function sortRanked(cards: readonly RankedCard[]): RankedCard[] {
-  const groupAt = new Map<string, number>();
-  for (const c of [...cards].sort((a, b) => a.position - b.position)) {
-    if (c.folderId && !groupAt.has(c.folderId)) groupAt.set(c.folderId, c.position);
-  }
-  const group = (c: RankedCard) => (c.folderId ? groupAt.get(c.folderId)! : c.position);
-  return [...cards].sort(
-    (a, b) =>
-      a.rank - b.rank ||
-      (a.source === "folder" ? 0 : 1) - (b.source === "folder" ? 0 : 1) ||
-      group(a) - group(b) ||
-      a.position - b.position,
-  );
+  return [...cards].sort((a, b) => a.rank - b.rank || a.position - b.position);
 }
 
-/**
- * The visible list (queued placements must be left out) as shown: by rank;
- * on a tie, folder-ranked cards first, each folder's tasks together; then by
- * position.
- */
+/** The visible list (queued placements must be left out) as shown. */
 export function rankedList(tasks: readonly Task[], visible: readonly Placement[], folders: readonly Folder[]): RankedCard[] {
-  const order = priorityOrder(tasks, visible);
-  const placementOf = new Map(visible.map((p) => [p.taskId, p]));
-  const tree = buildFolderTree(folders, tasks);
-  const rankedFolder = (task: Task): Folder | null => {
-    for (let id = tree.folderOf(task); id !== null; id = tree.parentOf(id)) {
-      const f = tree.get(id)!;
-      if (f.priority !== null && f.priority !== undefined) return f;
-    }
-    return null;
-  };
-  const cards: RankedCard[] = order.map((task, i) => {
-    const home = rankedFolder(task);
-    const p = placementOf.get(task.id);
-    const homeFolderId = home?.id ?? null;
-    if (home && !p?.ownRank) return { task, rank: home.priority!, position: i + 1, source: "folder", folderId: home.id, homeFolderId };
-    const typed = p?.userRank;
-    if (typed !== null && typed !== undefined) return { task, rank: typed, position: i + 1, source: "card", folderId: null, homeFolderId };
-    return { task, rank: i + 1, position: i + 1, source: "position", folderId: null, homeFolderId };
-  });
+  const cards = listItems(tasks, visible, folders).map(
+    (item, i): RankedCard =>
+      item.userRank !== null
+        ? { ...item, rank: item.userRank, position: i + 1, source: "card" }
+        : { ...item, rank: i + 1, position: i + 1, source: "position" },
+  );
   return sortRanked(cards);
 }
 
 /**
- * What a drop does to the list (pure: PRIORITY and the schedule editor both
- * use it). `order`: the list after the drop, top first, every card with its
- * new rank, positions renumbered.
- *
- *   - `group`:  the card was dropped among its own folder's cards (or next
- *               to them): it is (again) one of them;
- *   - `tie`:    dropped inside a group of tied cards (another folder's): it
- *               shares their rank, as its own rank;
- *   - `own`:    anywhere else: its position is its rank. Cards at and below
- *               the drop move down a step, a folder's group as one; a card
- *               that was in a folder's group leaves it (only that card).
- * Ranks typed on cards are erased (positions become the list as shown);
- * tied folder groups stay tied. `folderRanks`: each ranked folder's new rank.
+ * What a drop does to the list: `order` is the list after the drop, top
+ * first; every item's rank is its new position (ranks typed on items are
+ * erased by a drag).
  */
 export interface DropResult {
   order: RankedCard[];
-  mode: "group" | "tie" | "own";
   card: RankedCard;
-  folderRanks: Map<string, number>;
 }
 
 export function dropCard(cards: readonly RankedCard[], from: number, to: number): DropResult | null {
@@ -130,73 +124,29 @@ export function dropCard(cards: readonly RankedCard[], from: number, to: number)
   const list = cards.filter((_, i) => i !== from);
   const at = Math.max(0, Math.min(Math.trunc(to), list.length));
   list.splice(at, 0, card);
-  const prev = list[at - 1];
-  const next = list[at + 1];
-  const home = card.homeFolderId;
-  const inHome = (c: RankedCard | undefined) => !!c && c !== card && c.source === "folder" && c.folderId === home;
-  // Tied folder groups: cards ranked by a folder with the same rank, side by side.
-  const tieKey = (c: RankedCard | undefined) => (c && c !== card && c.source === "folder" ? `f${c.rank}` : null);
-
-  let mode: DropResult["mode"];
-  let key: string | null;
-  // The only card of its folder's group carries the folder (and its rank) along.
-  const alone = card.source === "folder" && !list.some(inHome);
-  if (alone) {
-    mode = "group";
-    key = null;
-  } else if (home && (inHome(prev) || inHome(next))) {
-    mode = "group";
-    key = `f${(prev && inHome(prev) ? prev : next)!.rank}`;
-  } else if (tieKey(prev) !== null && tieKey(prev) === tieKey(next)) {
-    mode = "tie";
-    key = tieKey(prev);
-  } else {
-    mode = "own";
-    key = null;
-  }
-
-  const order: RankedCard[] = [];
-  const folderRanks = new Map<string, number>();
-  let lastKey: string | null = null;
-  list.forEach((c, i) => {
-    const k = c === card ? key : tieKey(c);
-    const rank = k !== null && k === lastKey ? order[i - 1]!.rank : i + 1;
-    lastKey = k;
-    let out: RankedCard;
-    if (c === card) {
-      if (mode === "group") out = { ...c, rank, position: i + 1, source: "folder", folderId: home };
-      else if (mode === "tie") out = { ...c, rank, position: i + 1, source: "card", folderId: null };
-      else out = { ...c, rank, position: i + 1, source: "position", folderId: null };
-    } else if (c.source === "folder") out = { ...c, rank, position: i + 1 };
-    else out = { ...c, rank, position: i + 1, source: "position" };
-    if (out.source === "folder" && out.folderId && !folderRanks.has(out.folderId)) folderRanks.set(out.folderId, rank);
-    order.push(out);
-  });
-  return { order, mode, card: order[at]!, folderRanks };
+  const order = list.map((c, i): RankedCard => ({ ...c, rank: i + 1, position: i + 1, source: "position" }));
+  return { order, card: order[at]! };
 }
 
-/** A list kept for later, from cards as shown. */
+/** A list kept for later, from items as shown. */
 export function planEntries(cards: readonly RankedCard[]): PlanEntry[] {
   return cards.map((c) => ({
-    taskId: c.task.id,
-    title: c.task.title,
+    taskId: c.kind === "task" ? c.id : null,
+    title: c.title,
     rank: c.rank,
-    folderId: c.source === "folder" ? c.folderId : null,
+    folderId: c.kind === "folder" ? c.id : null,
   }));
 }
 
 /**
- * Ranks after cards were added or left out of a kept list: tied cards stay
- * tied (a folder's group, or cards that shared a typed rank), every other
- * card takes its position. `fresh` cards (new tasks) never tie.
+ * Ranks after items were left out of a kept list: items that shared a rank
+ * stay tied, every other item takes its position.
  */
-export function closeUpRanks<T extends { rank: number; folderId: string | null }>(items: readonly T[], fresh: ReadonlySet<T> = new Set()): T[] {
+export function closeUpRanks<T extends { rank: number }>(items: readonly T[]): T[] {
   const out: T[] = [];
-  let lastKey: string | null = null;
   items.forEach((c, i) => {
-    const key = fresh.has(c) ? null : `${c.folderId ? "f" : "c"}${c.rank}`;
-    const rank = key !== null && key === lastKey ? out[i - 1]!.rank : i + 1;
-    lastKey = key;
+    const prev = items[i - 1];
+    const rank = prev && prev.rank === c.rank ? out[i - 1]!.rank : i + 1;
     out.push({ ...c, rank });
   });
   return out;
@@ -210,62 +160,100 @@ export function splitPriority(
   tasks: readonly Task[],
   placements: readonly Placement[],
   folders: readonly Folder[],
-): { list: Task[]; ranked: RankedCard[]; queue: QueuedTask[] } {
+): { ranked: RankedCard[]; queue: QueuedTask[] } {
   const byId = new Map(tasks.map((t) => [t.id, t]));
   const ranked = rankedList(
     tasks,
     placements.filter((p) => !isQueued(p)),
     folders,
   );
-  const list = ranked.map((c) => c.task);
   const queue = placements
     .filter(isQueued)
     .map((p) => ({ task: byId.get(p.taskId), queuedAt: p.queuedAt! }))
     .filter((q): q is QueuedTask => q.task !== undefined)
     .sort((a, b) => a.queuedAt - b.queuedAt || (a.task.id < b.task.id ? -1 : 1));
-  return { list, ranked, queue };
+  return { ranked, queue };
 }
 
 /**
- * Titles to tap in the TIMER and the LOG: the visible list, then the queue
- * (oldest first). The queue is offered for convenience only: it is never
- * part of the scoring order.
+ * Titles to tap in the TIMER and the LOG: the visible list (a FOLDER block
+ * gives every task inside it, in the TASKS tab's order), then the queue
+ * (oldest first), then every other task (newest first). Only the list is
+ * ever part of the scoring order.
  */
 export function pickOrder(tasks: readonly Task[], placements: readonly Placement[], folders: readonly Folder[]): Task[] {
-  const { list, queue } = splitPriority(tasks, placements, folders);
-  return [...list, ...queue.map((q) => q.task)];
+  const { ranked, queue } = splitPriority(tasks, placements, folders);
+  const tree = buildFolderTree(folders, tasks, placements);
+  const out: Task[] = [];
+  const seen = new Set<string>();
+  const add = (t: Task) => {
+    if (seen.has(t.id)) return;
+    seen.add(t.id);
+    out.push(t);
+  };
+  const walk = (folderId: string) => {
+    for (const e of tree.items(folderId)) {
+      if (e.kind === "task") add(e.task);
+      else walk(e.id);
+    }
+  };
+  for (const c of ranked) {
+    if (c.task) add(c.task);
+    else walk(c.id);
+  }
+  for (const q of queue) add(q.task);
+  for (const t of [...tasks].sort((a, b) => (a.id < b.id ? 1 : -1))) add(t);
+  return out;
 }
 
-/** What the confirm icon snapshots: the visible list's titles, best first, and their ranks. */
+/**
+ * What the confirm icon snapshots: the visible list's titles, best first,
+ * their ranks, and what each one is (a task, or a FOLDER block).
+ */
 export interface ScoringOrder {
   titles: string[];
   ranks: number[];
+  taskIds: (string | null)[];
+  folderIds: (string | null)[];
+}
+
+export function scoringOrder(cards: readonly RankedCard[]): ScoringOrder {
+  return {
+    titles: cards.map((c) => c.title),
+    ranks: cards.map((c) => c.rank),
+    taskIds: cards.map((c) => (c.kind === "task" ? c.id : null)),
+    folderIds: cards.map((c) => (c.kind === "folder" ? c.id : null)),
+  };
 }
 
 export function visibleOrder(tasks: readonly Task[], placements: readonly Placement[], folders: readonly Folder[]): ScoringOrder {
-  const { ranked } = splitPriority(tasks, placements, folders);
-  return { titles: ranked.map((c) => c.task.title), ranks: ranked.map((c) => c.rank) };
+  return scoringOrder(splitPriority(tasks, placements, folders).ranked);
 }
 
 /**
  * True when the confirm icon can be pressed: the visible list is not empty
- * and its order or ranks differ from the latest CONFIRMED snapshot (whose
- * ranks are positions if it has none: an older snapshot).
+ * and its order, ranks or items differ from the order in force (whose ranks
+ * are positions if it has none: an older snapshot).
  */
 export function canConfirm(
-  now: ScoringOrder,
-  latest: { titles: readonly string[]; ranks?: readonly number[] | null | undefined } | null,
+  now: { titles: readonly string[]; ranks: readonly number[]; folderIds?: readonly (string | null)[] },
+  latest: { titles: readonly string[]; ranks?: readonly number[] | null | undefined; folderIds?: readonly (string | null)[] | null | undefined } | null,
 ): boolean {
   if (now.titles.length === 0) return false;
   if (!latest) return true;
   if (latest.titles.length !== now.titles.length || latest.titles.some((t, i) => t !== now.titles[i])) return true;
   const ranks = latest.ranks && latest.ranks.length === latest.titles.length ? latest.ranks : latest.titles.map((_, i) => i + 1);
-  return ranks.some((r, i) => r !== now.ranks[i]);
+  if (ranks.some((r, i) => r !== now.ranks[i])) return true;
+  const folderAt = (ids: readonly (string | null)[] | null | undefined, i: number) => ids?.[i] ?? null;
+  return now.titles.some((_, i) => folderAt(now.folderIds, i) !== folderAt(latest.folderIds, i));
 }
 
-export function sortedRanks(placements: readonly Placement[]): string[] {
-  return placements
-    .map((p) => ({ id: p.taskId, rank: p.rank }))
+/** Every order key on the list (task cards, queued ones too, and folder blocks), sorted. */
+export function sortedRanks(placements: readonly Placement[], folders: readonly Folder[] = []): string[] {
+  return [
+    ...placements.map((p) => ({ id: p.taskId, rank: p.rank })),
+    ...folders.flatMap((f) => (f.listRank ? [{ id: f.id, rank: f.listRank }] : [])),
+  ]
     .sort(compareRanked)
     .map((p) => p.rank);
 }

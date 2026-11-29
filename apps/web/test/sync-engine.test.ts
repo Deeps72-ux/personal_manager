@@ -39,15 +39,25 @@ function device(name: string, opts: { baseUrl?: string; realtime?: boolean } = {
     ...(opts.realtime ? { realtime: new SseChannel({ baseUrl, getToken, minBackoffMs: 100 }) } : {}),
   });
   const auth = new AuthService({ api, sessions, store, holder });
+  const priority = new PriorityActions({ store, sync });
+  const taskActions = new TaskActions({ store, sync });
   return {
     name,
     store,
     sync,
     auth,
     holder,
-    tasks: new TaskActions({ store, sync }),
+    // As the user does: make a task, then "Add to list now".
+    tasks: {
+      create: async (input: { title: string; dueDate?: string }) => {
+        const t = await taskActions.create(input);
+        await priority.addToList({ kind: "task", id: t.id });
+        return t;
+      },
+      remove: (id: string) => taskActions.remove(id),
+    },
     folders: new FolderActions({ store, sync }),
-    priority: new PriorityActions({ store, sync }),
+    priority,
     logs: new LogActions({ store, sync }),
     timer: new TimerActions({ store, sync }),
     unauthorized: () => unauthorized,
@@ -110,7 +120,7 @@ describe("SyncEngine against the real server", () => {
     await offline.tasks.create({ title: "made offline" });
     await offline.logs.add("2026-11-05", 60, "made offline", new Date(2026, 10, 5, 9).getTime());
     await offline.sync.syncNow();
-    expect(offline.sync.getStatus()).toMatchObject({ state: "offline", pending: 2 }); // task + log
+    expect(offline.sync.getStatus()).toMatchObject({ state: "offline", pending: 3 }); // task, on the list, log
     expect(await offline.order()).toEqual(["made offline"]); // UI still shows it
 
     // "Back online": same local data + outbox, real server address.
@@ -203,7 +213,7 @@ describe("SyncEngine against the real server", () => {
     await phone!.sync.syncNow();
     expect(phone!.sync.getStatus().state).toBe("unauthorized");
     expect(phone!.unauthorized()).toBe(1);
-    expect((await phone!.store.listOutbox()).map((c) => c.op)).toEqual(["createTask"]);
+    expect((await phone!.store.listOutbox()).map((c) => c.op)).toEqual(["createTask", "addTaskToList"]);
 
     // Re-sign-in (same user) keeps data and the outbox flushes.
     await phone!.auth.signIn(username, "password123");

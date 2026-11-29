@@ -90,6 +90,13 @@ async function signUp(user: ReturnType<typeof userEvent.setup>) {
 
 const nav = () => within(document.querySelector(".tabs-bottom") as HTMLElement);
 
+/** As the user does: make a task, then "Add to list now" (it goes on top). */
+async function listed(services: Services, input: { title: string; folderId?: string }) {
+  const t = await services.tasks.create(input);
+  await services.priority.addToList({ kind: "task", id: t.id });
+  return t;
+}
+
 describe("PWA UI", () => {
   it("shows validation errors on the auth screen", async () => {
     const { user } = renderApp();
@@ -101,8 +108,8 @@ describe("PWA UI", () => {
     expect(await screen.findByRole("alert")).toHaveProperty("textContent", "username must be at least 3 characters");
   });
 
-  it("TASKS → PRIORITY: new tasks appear on top; remove asks first", async () => {
-    const { user, api } = renderApp();
+  it("TASKS → PRIORITY: Add to list now puts a task or a folder on top (once); ✕ and Empty list take them off", async () => {
+    const { user, api, services } = renderApp();
     await signUp(user);
 
     await user.click(nav().getByRole("button", { name: /Tasks/ }));
@@ -112,21 +119,60 @@ describe("PWA UI", () => {
     await user.type(screen.getByLabelText(/Description/), "with notes");
     await user.click(screen.getByRole("button", { name: "Add task" }));
     await screen.findByText("with notes");
+    // No ranks anywhere in the TASKS tab.
+    expect(document.querySelector(".itemlist .rank")).toBeNull();
+
+    // New tasks are not on the list until added.
+    await user.click(nav().getByRole("button", { name: /Priority/ }));
+    await screen.findByText(/Your list is empty/);
+    await user.click(nav().getByRole("button", { name: /Tasks/ }));
+    await user.click(await screen.findByRole("button", { name: "Add first to the priority list now" }));
+    await screen.findByText(/“first” is #1 on your priority list/);
+    await user.click(screen.getByRole("button", { name: "Add second to the priority list now" }));
+    await user.click(screen.getByRole("button", { name: "Add second to the priority list now" }));
+    await screen.findByText("Already on the list");
+
+    // A folder: one block on top; what is inside it can't be added on its own.
+    await user.click(screen.getByRole("button", { name: /New folder/ }));
+    await user.type(screen.getByLabelText("New folder name"), "Work{Enter}");
+    const work = (await services.store.listFolders())[0]!;
+    await services.folders.moveTask((await services.store.listTasks()).find((t) => t.title === "first")!.id, work.id);
+    await user.click(await screen.findByRole("button", { name: "Add Work to the priority list now" }));
+    await user.click(screen.getByRole("button", { name: "Open Work, 1 task" }));
+    await user.click(await screen.findByRole("button", { name: "Add first to the priority list now" }));
+    await screen.findByText('Already on the list: inside "Work"');
 
     await user.click(nav().getByRole("button", { name: /Priority/ }));
-    await screen.findByLabelText("1. second");
-    const items = [...document.querySelectorAll(".stack-item")];
-    expect(items.map((li) => li.getAttribute("aria-label"))).toEqual(["1. second", "2. first"]);
+    await screen.findByLabelText("1. Folder Work");
+    const labels = () => [...document.querySelectorAll(".stack-item")].map((li) => li.getAttribute("aria-label"));
+    expect(labels()).toEqual(["1. Folder Work", "2. second"]);
+    expect(screen.getByText(/1 task inside count as this rank/)).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: "Remove second from the list" }));
+    await waitFor(() => expect(labels()).toEqual(["1. Folder Work"]));
+    await user.click(screen.getByRole("button", { name: "Empty list" }));
+    await user.click(within(screen.getByRole("group", { name: "Empty the list?" })).getByRole("button", { name: "Empty" }));
+    await screen.findByText(/Your list is empty/);
+    expect((await services.store.listTasks()).length).toBe(2); // still tasks
 
     await user.click(nav().getByRole("button", { name: /Tasks/ }));
-    await user.click(screen.getByRole("button", { name: "Remove first" }));
+    await user.click(within(screen.getByRole("navigation", { name: "Folder path" })).getByRole("button", { name: "Tasks" }));
+    await user.click(await screen.findByRole("button", { name: "Remove second" }));
     await user.click(screen.getByRole("button", { name: "Remove" }));
-    await waitFor(() => expect(screen.queryByText("first")).toBeNull());
+    await waitFor(() => expect(screen.queryByText("second")).toBeNull());
 
     await waitFor(() =>
       expect(api.pushed.map((c) => c.op).filter((op) => op !== "recordPriority")).toEqual([
         "createTask",
         "createTask",
+        "addTaskToList",
+        "addTaskToList",
+        "createFolder",
+        "setTaskFolder",
+        "removeFromList",
+        "setFolderListRank",
+        "removeFromList",
+        "setFolderListRank",
         "deleteTask",
       ]),
     );
@@ -207,8 +253,8 @@ describe("PWA UI", () => {
     await signUp(user);
     const work = await services.folders.create("Work");
     const deep = await services.folders.create("Deep", work);
-    await services.tasks.create({ title: "nested", folderId: deep });
-    await services.tasks.create({ title: "loose" });
+    await listed(services, { title: "nested", folderId: deep });
+    await listed(services, { title: "loose" });
 
     await user.click(nav().getByRole("button", { name: /Priority/ }));
     const nested = await screen.findByRole("button", { name: /^\d+\. nested$/ });
@@ -223,7 +269,7 @@ describe("PWA UI", () => {
   it("PRIORITY: tap a card's # to type a rank; cards can share it; clear goes back to the position", async () => {
     const { user, services } = renderApp();
     await signUp(user);
-    for (const t of ["C", "B", "A"]) await services.tasks.create({ title: t });
+    for (const t of ["C", "B", "A"]) await listed(services, { title: t });
     await user.click(nav().getByRole("button", { name: /Priority/ }));
     await user.click(await screen.findByRole("button", { name: "Rank 3 of C: change" }));
     const dialog = within(screen.getByRole("dialog", { name: "Rank of C" }));
@@ -241,35 +287,39 @@ describe("PWA UI", () => {
     await waitFor(() => expect(badges()).toEqual(["1. A", "2. B", "3. C"]));
   });
 
-  it("PRIORITY: schedule a list for a future slot: leave a task out, save; overlaps are refused", async () => {
+  it("PRIORITY: the schedule icon saves the list shown for a later time (no ✓); the screen goes back to the running list", async () => {
     const { user, services } = renderApp();
     await signUp(user);
-    for (const t of ["C", "B", "A"]) await services.tasks.create({ title: t });
+    for (const t of ["C", "B", "A"]) await listed(services, { title: t });
+    await services.priority.confirm(Date.now() - 1000); // A B C in force
     await user.click(nav().getByRole("button", { name: /Priority/ }));
-    await user.click(await screen.findByRole("button", { name: "Scheduled priority lists" }));
-    let dialog = within(screen.getByRole("dialog", { name: "Scheduled priority lists" }));
-    expect(dialog.getByText("Nothing scheduled.")).toBeTruthy();
-    await user.click(dialog.getByRole("button", { name: /New scheduled list/ }));
-    dialog = within(screen.getByRole("dialog", { name: "Scheduled priority lists" }));
-    await user.click(dialog.getByRole("button", { name: "Leave B out" }));
-    expect(dialog.getByRole("button", { name: "Add B" })).toBeTruthy();
-    await user.click(dialog.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(dialog.queryByRole("button", { name: "Save" })).toBeNull());
+    await user.click(await screen.findByRole("button", { name: "Remove B from the list" }));
+    const labels = () => [...document.querySelectorAll(".stack-item")].map((li) => li.getAttribute("aria-label"));
+    await waitFor(() => expect(labels()).toEqual(["1. A", "2. C"]));
+
+    await user.click(screen.getByRole("button", { name: "Schedule this list for a later time" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Schedule this list" }));
+    expect(dialog.getByLabelText("Date")).toBeTruthy();
+    expect(dialog.getByLabelText("From")).toBeTruthy();
+    expect(dialog.getByLabelText("To")).toBeTruthy();
+    await user.click(dialog.getByRole("button", { name: "Schedule" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     const [slot] = await services.store.listSlots();
     expect(slot!.list.entries.map((e) => `${e.title}${e.rank}`)).toEqual(["A1", "C2"]);
     expect(slot!.startMs).toBeGreaterThan(Date.now());
-    expect(screen.getByText(/Next scheduled list/)).toBeTruthy();
+    await waitFor(() => expect(labels()).toEqual(["1. A", "2. B", "3. C"]));
+    expect(screen.queryByText(/Next scheduled list/)).toBeNull(); // shown only in the LOG calendar
 
     // The same times again: refused, naming the clash.
-    await user.click(dialog.getByRole("button", { name: /New scheduled list/ }));
-    await user.click(dialog.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: "Schedule this list for a later time" }));
+    await user.click(within(screen.getByRole("dialog", { name: "Schedule this list" })).getByRole("button", { name: "Schedule" }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/Overlaps the scheduled list/);
   });
 
   it("LOG → a day → Priority: each list in force with its time; open one to restore it (✓ still needed) or schedule it again", async () => {
     const { user, services } = renderApp();
     await signUp(user);
-    for (const t of ["C", "B", "A"]) await services.tasks.create({ title: t });
+    for (const t of ["C", "B", "A"]) await listed(services, { title: t });
     const day = todayLocal();
     const [y, m, d] = day.split("-").map(Number) as [number, number, number];
     const at = (h: number) => new Date(y, m - 1, d, h).getTime();
@@ -295,17 +345,17 @@ describe("PWA UI", () => {
     await screen.findByText(/Restored as your current list/);
     const history = (await services.store.listHistory()).length;
     const shown = rankedList(await services.store.listTasks(), await services.store.listPlacements(), await services.store.listFolders());
-    expect(shown.map((x) => x.task.title)).toEqual(["A", "B", "C"]);
+    expect(shown.map((x) => x.title)).toEqual(["A", "B", "C"]);
     expect((await services.store.listHistory()).length).toBe(history);
     await user.click(dialog.getByRole("button", { name: "Close" }));
 
-    // Schedule it again: the slot editor opens filled with that list.
+    // Schedule it again: pick a date and times for that list.
     await user.click(rows.getAllByRole("button")[1]!);
     dialog = within(screen.getByRole("dialog", { name: "Priority list" }));
     await user.click(dialog.getByRole("button", { name: "Schedule this list again" }));
-    const editor = within(screen.getByRole("dialog", { name: "Scheduled priority lists" }));
-    await user.click(editor.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Scheduled priority lists" })).toBeNull());
+    const editor = within(screen.getByRole("dialog", { name: "Schedule this list" }));
+    await user.click(editor.getByRole("button", { name: "Schedule" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Schedule this list" })).toBeNull());
     const [slot] = await services.store.listSlots();
     expect(slot!.list.entries.map((e) => e.title)).toEqual(["C", "A", "B"]);
   });
@@ -342,8 +392,8 @@ describe("PWA UI", () => {
   it("LOG: the day's 24 hours as a split bar: pick exact ranges, label them, save; each log shows its priority slices", async () => {
     const { user, services } = renderApp();
     await signUp(user);
-    await services.tasks.create({ title: "Sleep" });
-    await services.tasks.create({ title: "Task7" }); // list: Task7, Sleep
+    await listed(services, { title: "Sleep" });
+    await listed(services, { title: "Task7" }); // list: Task7, Sleep
     const day = todayLocal();
     const [y, m, d] = day.split("-").map(Number) as [number, number, number];
     const at = (h: number) => new Date(y, m - 1, d, h).getTime();
@@ -422,7 +472,7 @@ describe("PWA UI", () => {
   it("PRIORITY: ✓ is pressable only when the order differs from the confirmed one", async () => {
     const { user, services } = renderApp();
     await signUp(user);
-    for (const t of ["B", "A"]) await services.tasks.create({ title: t });
+    for (const t of ["B", "A"]) await listed(services, { title: t });
     await user.click(nav().getByRole("button", { name: /Priority/ }));
     const confirm = await screen.findByRole("button", { name: "Confirm this priority order" });
     expect(screen.getByText(/Nothing confirmed yet/)).toBeTruthy();
@@ -431,14 +481,14 @@ describe("PWA UI", () => {
     expect((await services.store.listHistory()).map((h) => [h.titles, h.confirmed])).toEqual([[["A", "B"], true]]);
     const b = (await services.store.listTasks()).find((t) => t.title === "B")!;
     await services.priority.move(b.id, 0);
-    expect(await screen.findByText(/Order changed: scores still use the last confirmed order/)).toBeTruthy();
+    expect(await screen.findByText(/List changed: scores still use the last confirmed list/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Confirm this priority order" })).toHaveProperty("disabled", false);
   });
 
   it("PRIORITY: the waiting queue opens as a pipeline, oldest at the bottom, and the icon heats up", async () => {
     const { user, services } = renderApp();
     await signUp(user);
-    for (const t of ["C", "B", "A"]) await services.tasks.create({ title: t });
+    for (const t of ["C", "B", "A"]) await listed(services, { title: t });
     const id = async (title: string) => (await services.store.listTasks()).find((t) => t.title === title)!.id;
     await services.priority.enqueue(await id("B"), Date.now() - 125 * 60_000); // waiting over 2 h
     await services.priority.enqueue(await id("C"), Date.now() - 60_000);

@@ -15,15 +15,24 @@ function setup() {
   const store = new MemoryStore();
   const sync = { requestSync: () => undefined };
   const priority = new PriorityActions({ store, sync });
+  const raw = new TaskActions({ store, sync });
   const app = {
     store,
-    tasks: new TaskActions({ store, sync }),
+    raw,
+    /** As the user does: make a task, then "Add to list now". */
+    tasks: {
+      create: async (input: Parameters<TaskActions["create"]>[0]) => {
+        const t = await raw.create(input);
+        await priority.addToList({ kind: "task", id: t.id });
+        return t;
+      },
+    },
     folders: new FolderActions({ store, sync }),
     priority,
     slots: new SlotActions({ store, sync, priority }),
     shown: async () =>
       splitPriority(await store.listTasks(), await store.listPlacements(), await store.listFolders())
-        .ranked.map((c) => `${c.task.title}${c.rank}`)
+        .ranked.map((c) => `${c.title}${c.rank}`)
         .join(" "),
     queue: async () =>
       splitPriority(await store.listTasks(), await store.listPlacements(), await store.listFolders()).queue.map((q) => q.task.title),
@@ -89,47 +98,68 @@ describe("slot actions", () => {
     expect(await app.store.listSlots()).toHaveLength(2);
   });
 
-  it("at its start the slot's list becomes the visible one and is confirmed; at its end the old list comes back", async () => {
+  it("at its start the slot's list becomes the list shown and is confirmed; at its end the old list comes back", async () => {
     const app = setup();
     for (const t of ["C", "B", "A"]) await app.tasks.create({ title: t });
     const now = Date.now();
     expect(await app.shown()).toBe("A1 B2 C3");
     // Planned: C first, B left out.
-    const plan = (await app.visible()).filter((c) => c.task.title !== "B").reverse();
+    const plan = (await app.visible()).filter((c) => c.title !== "B").reverse();
     const slot = await app.slots.save({ startMs: now + 10 * MIN, endMs: now + 20 * MIN, entries: planEntries(plan).map((e, i) => ({ ...e, rank: i + 1 })) }, now);
 
-    // Meanwhile: D is created (goes on top at the start), A is queued (comes back out).
-    await new Promise((r) => setTimeout(r, 3)); // D is made in a later millisecond than the save
+    // Meanwhile: D is added to the list, A is queued.
     await app.tasks.create({ title: "D" });
     await app.priority.enqueue(await app.id("A"));
     expect(await app.shown()).toBe("D1 B2 C3");
 
+    // Exactly the planned list: D and B leave the list, A comes out of the queue.
     expect(await app.priority.applyDueSlots(now + 10 * MIN)).toBe(true);
-    expect(await app.shown()).toBe("D1 C2 A3");
-    expect(await app.queue()).toEqual(["B"]);
+    expect(await app.shown()).toBe("C1 A2");
+    expect(await app.queue()).toEqual([]);
     const snap = (await app.store.listHistory()).find((s) => s.id === slot.id)!;
-    expect(snap).toMatchObject({ at: slot.startMs, titles: ["D", "C", "A"], ranks: [1, 2, 3], confirmed: true });
+    expect(snap).toMatchObject({ at: slot.startMs, titles: ["C", "A"], ranks: [1, 2], confirmed: true });
     expect(await app.priority.applyDueSlots(now + 11 * MIN)).toBe(false); // once
 
     expect(await app.priority.applyDueSlots(now + 20 * MIN)).toBe(true);
     expect(await app.shown()).toBe("D1 B2 C3");
-    expect(await app.queue()).toEqual(["A"]);
     expect((await app.store.listSlots())[0]!.restored).toBe(true);
   });
 
-  it("keeps a folder's group and its frozen rank", async () => {
+  it("a folder block in a scheduled list comes back as one block, covering what is inside it then", async () => {
     const app = setup();
     const work = await app.folders.create("Work");
     await app.tasks.create({ title: "X" });
-    await app.tasks.create({ title: "W2", folderId: work });
-    await app.tasks.create({ title: "W1", folderId: work });
-    await app.folders.setPriority(work, 1);
+    await app.priority.addToList({ kind: "folder", id: work });
     const now = Date.now();
     await app.slots.save({ startMs: now + MIN, endMs: now + 5 * MIN, entries: planEntries(await app.visible()) }, now);
-    await app.folders.setPriority(work, 3); // changed after saving
-    expect(await app.shown()).toBe("W13 W23 X3");
+    await app.priority.remove({ kind: "folder", id: work });
+    await app.tasks.create({ title: "W1", folderId: work });
+    expect(await app.shown()).toBe("W11 X2");
     await app.priority.applyDueSlots(now + 2 * MIN);
-    expect(await app.shown()).toBe("W11 W21 X3");
+    expect(await app.shown()).toBe("Work1 X2");
+    const snap = (await app.store.listHistory()).at(-1)!;
+    expect(snap.folderIds).toEqual([work, null]);
+  });
+
+  it("schedule the list shown: saved for later (no ✓), and the screen goes back to the list in force", async () => {
+    const app = setup();
+    for (const t of ["C", "B", "A"]) await app.tasks.create({ title: t });
+    const now = Date.now();
+    await app.priority.confirm(now - 1000); // A B C in force
+    await app.priority.move(await app.id("C"), 0);
+    await app.priority.remove({ kind: "task", id: await app.id("B") });
+    expect(await app.shown()).toBe("C1 A2");
+    const slot = await app.slots.scheduleShown(now + 10 * MIN, now + 20 * MIN, now);
+    expect(slot.list.entries.map((e) => `${e.title}${e.rank}`)).toEqual(["C1", "A2"]);
+    expect(await app.shown()).toBe("A1 B2 C3");
+    expect(await app.store.listHistory()).toHaveLength(1); // nothing confirmed
+    // Change only its time: it keeps its list.
+    await app.slots.save({ id: slot.id, startMs: now + 30 * MIN, endMs: now + 40 * MIN }, now);
+    expect((await app.store.listSlots())[0]).toMatchObject({ startMs: now + 30 * MIN, list: slot.list });
+    // Nothing to schedule on an empty list; overlaps refused.
+    await expect(app.slots.scheduleShown(now + 35 * MIN, now + 50 * MIN, now)).rejects.toThrow(/Overlaps/);
+    await app.priority.empty();
+    await expect(app.slots.scheduleShown(now + 50 * MIN, now + 60 * MIN, now)).rejects.toThrow(/empty/);
   });
 
   it("only a future slot can be deleted; a running one can end now", async () => {
@@ -139,7 +169,7 @@ describe("slot actions", () => {
     const s = await app.slots.save({ startMs: now + MIN, endMs: now + 10 * MIN, entries: planEntries(await app.visible()) }, now);
     await app.priority.applyDueSlots(now + 2 * MIN);
     await expect(app.slots.remove(s.id, now + 2 * MIN)).rejects.toThrow(/not started/);
-    await app.slots.save({ id: s.id, startMs: 0, endMs: now + 20 * MIN, entries: [] }, now + 2 * MIN); // extend
+    await app.slots.save({ id: s.id, startMs: 0, endMs: now + 20 * MIN }, now + 2 * MIN); // extend
     expect((await app.store.listSlots())[0]!.endMs).toBe(now + 20 * MIN);
     await app.slots.endNow(s.id, now + 3 * MIN);
     expect((await app.store.listSlots())[0]).toMatchObject({ endMs: now + 3 * MIN, restored: true });

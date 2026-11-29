@@ -15,7 +15,7 @@ import {
 import { LIMITS, type Folder, type Task } from "@pm/shared";
 import type { Slot } from "../core/actions.ts";
 import { buildFolderTree, type Entry, type FolderId, type FolderTree } from "../core/folders.ts";
-import { FolderIcon, FolderPlusIcon, MoveIcon, PencilIcon, XIcon } from "./icons.tsx";
+import { FolderIcon, FolderPlusIcon, ListPlusIcon, MoveIcon, PencilIcon, XIcon } from "./icons.tsx";
 import { useLive, useServices } from "./services.tsx";
 import { TaskCard } from "./TaskCard.tsx";
 import { useDragAutoScroll } from "./drag-autoscroll.ts";
@@ -58,7 +58,7 @@ type Drop = { target: string; zone: "before" | "after" | "into" };
  * this tab: every other screen lists tasks the same, whatever their folder.
  */
 export function TasksView() {
-  const { tasks, folders } = useServices();
+  const { tasks, folders, priority } = useServices();
   const data = useLive(
     async (s) => ({ folders: await s.store.listFolders(), tasks: await s.store.listTasks(), placements: await s.store.listPlacements() }),
     [],
@@ -73,9 +73,9 @@ export function TasksView() {
     rememberFolder(id);
     setConfirm(null);
     setRenaming(null);
-    setRanking(null);
     setCreating(false);
     setError(null);
+    setNotice(null);
   };
 
   const [title, setTitle] = useState("");
@@ -85,7 +85,7 @@ export function TasksView() {
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<string | null>(null); // itemId awaiting Remove/Keep
   const [renaming, setRenaming] = useState<string | null>(null);
-  const [ranking, setRanking] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [moving, setMoving] = useState<Item | null>(null);
 
@@ -117,6 +117,19 @@ export function TasksView() {
     } catch (err) {
       setError(message(err));
       return false;
+    }
+  };
+
+  /** "Add to list now": on top of the PRIORITY list shown, or why not. */
+  const addToList = async (item: Item, name: string) => {
+    setError(null);
+    setNotice(null);
+    try {
+      const r = await priority.addToList(item);
+      if (r.ok) setNotice(`“${name}” is #1 on your priority list. Press ✓ there to make it count.`);
+      else setNotice(r.error);
+    } catch (err) {
+      setError(message(err));
     }
   };
 
@@ -192,6 +205,11 @@ export function TasksView() {
               {error}
             </p>
           )}
+          {notice && (
+            <p className="notice" role="status">
+              {notice}
+            </p>
+          )}
 
           {creating && (
             <ul className="folderlist" aria-label="New folder">
@@ -225,21 +243,7 @@ export function TasksView() {
                         folder={f}
                         tree={tree}
                         renaming={renaming === f.id}
-                        ranking={ranking === f.id}
-                        onRankStart={() => {
-                          setRanking(f.id);
-                          setRenaming(null);
-                          setConfirm(null);
-                          setError(null);
-                        }}
-                        onRanked={async (rank) => {
-                          const ok = await attempt(() => folders.setPriority(f.id, rank));
-                          if (ok) setRanking(null);
-                        }}
-                        onCancelRank={() => {
-                          setRanking(null);
-                          setError(null);
-                        }}
+                        onAddToList={() => void addToList({ kind: "folder", id: f.id }, f.name)}
                         confirming={confirm === `folder:${f.id}`}
                         onOpen={() => open(f.id)}
                         onRename={() => {
@@ -286,6 +290,14 @@ export function TasksView() {
                           <>
                             <button
                               className="icon"
+                              aria-label={`Add ${t.title} to the priority list now`}
+                              title="Add to list now"
+                              onClick={() => void addToList({ kind: "task", id: t.id }, t.title)}
+                            >
+                              <ListPlusIcon />
+                            </button>
+                            <button
+                              className="icon"
                               aria-label={`Move ${t.title}`}
                               title="Move to…"
                               onClick={() => setMoving({ kind: "task", id: t.id })}
@@ -315,7 +327,8 @@ export function TasksView() {
       {data && data.tasks.length + data.folders.length > 0 && (
         <p className="hint">
           New tasks and folders, and anything moved in, go to the very top. Drag a card or folder onto a folder to move it in,
-          or onto a name in the path above to move it out. Removing a task never changes days you already logged.
+          or onto a name in the path above to move it out. Tap the list-plus icon to add a task or a whole folder to the top of
+          your priority list. Removing a task never changes days you already logged.
         </p>
       )}
 
@@ -541,10 +554,7 @@ function FolderRow({
   folder,
   tree,
   renaming,
-  ranking,
-  onRankStart,
-  onRanked,
-  onCancelRank,
+  onAddToList,
   confirming,
   onOpen,
   onRename,
@@ -558,10 +568,7 @@ function FolderRow({
   folder: Folder;
   tree: FolderTree;
   renaming: boolean;
-  ranking: boolean;
-  onRankStart: () => void;
-  onRanked: (rank: number | null) => Promise<void>;
-  onCancelRank: () => void;
+  onAddToList: () => void;
   confirming: boolean;
   onOpen: () => void;
   onRename: () => void;
@@ -573,9 +580,8 @@ function FolderRow({
   onKeep: () => void;
 }) {
   const id = `folder:${folder.id}`;
-  const editing = renaming || ranking;
+  const editing = renaming;
   const drag = useDraggable({ id, disabled: editing });
-  const priority = folder.priority ?? null;
   const dropTarget = useDroppable({ id });
   const dropClass = useDropClass(id);
   const count = tree.taskCount(folder.id);
@@ -593,8 +599,6 @@ function FolderRow({
     >
       {renaming ? (
         <NameForm label={`Rename ${folder.name}`} initial={folder.name} onSave={onRenamed} onCancel={onCancelRename} />
-      ) : ranking ? (
-        <RankForm name={folder.name} initial={priority} onSave={onRanked} onCancel={onCancelRank} />
       ) : (
         <button className="folder-open" onClick={onOpen} aria-label={`Open ${folder.name}, ${plural(count, "task")}`}>
           <FolderIcon />
@@ -619,13 +623,8 @@ function FolderRow({
           </span>
         ) : (
           <span className="taskcard-actions">
-            <button
-              className={`icon folder-rank ${priority !== null ? "set" : ""}`}
-              aria-label={priority !== null ? `${folder.name}: priority rank ${priority}, change` : `Give ${folder.name} a priority rank`}
-              title="Priority rank for every task inside"
-              onClick={onRankStart}
-            >
-              #{priority ?? ""}
+            <button className="icon" aria-label={`Add ${folder.name} to the priority list now`} title="Add to list now" onClick={onAddToList}>
+              <ListPlusIcon />
             </button>
             <button className="icon" aria-label={`Rename ${folder.name}`} title="Rename" onClick={onRename}>
               <PencilIcon />
@@ -647,57 +646,6 @@ function NewFolderRow({ onCreate, onCancel }: { onCreate: (name: string) => Prom
     <li className="folderrow">
       <NameForm label="New folder name" initial="" onSave={onCreate} onCancel={onCancel} />
     </li>
-  );
-}
-
-/** Inline folder rank: a number (Enter saves), Clear removes it, Esc cancels. */
-function RankForm({
-  name,
-  initial,
-  onSave,
-  onCancel,
-}: {
-  name: string;
-  initial: number | null;
-  onSave: (rank: number | null) => Promise<void>;
-  onCancel: () => void;
-}) {
-  const [value, setValue] = useState(initial === null ? "" : String(initial));
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    void onSave(value.trim() === "" ? null : Number(value));
-  };
-  const keys = (e: KeyboardEvent) => {
-    if (e.key === "Escape") {
-      e.preventDefault();
-      onCancel();
-    }
-  };
-  return (
-    <form className="name-form" onSubmit={submit} noValidate>
-      <span className="folder-rank-label">#</span>
-      <input
-        aria-label={`Priority rank of ${name}`}
-        type="number"
-        inputMode="numeric"
-        min={1}
-        step={1}
-        value={value}
-        onChange={(e) => setValue(e.target.value)}
-        onKeyDown={keys}
-        placeholder="Rank for every task inside"
-        autoFocus
-      />
-      <button className="primary small">Save</button>
-      {initial !== null && (
-        <button type="button" className="ghost small" onClick={() => void onSave(null)}>
-          Clear
-        </button>
-      )}
-      <button type="button" className="ghost small" onClick={onCancel}>
-        Cancel
-      </button>
-    </form>
   );
 }
 
