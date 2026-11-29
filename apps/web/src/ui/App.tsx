@@ -3,6 +3,8 @@ import type { User } from "@pm/shared";
 import { AuthScreen } from "./AuthScreen.tsx";
 import { ConflictBanner } from "./ConflictBanner.tsx";
 import { FolderNamesProvider } from "./folder-chip.tsx";
+import { FlowOpener } from "./flow-opener.tsx";
+import { FlowPage } from "./FlowPage.tsx";
 import { activeFeatures, resolveFeatureId } from "./features.tsx";
 import { useLive, useServices } from "./services.tsx";
 import { SyncBadge } from "./SyncBadge.tsx";
@@ -73,6 +75,7 @@ export function App() {
 
 function Shell({ user }: { user: User }) {
   const [tab, setTab] = useState<string>(readTab);
+  const [flowTask, setFlowTask] = useState<string | null>(null);
   const topbar = useRef<HTMLElement>(null);
   // Sticky headers sit right under the top bar, whatever its real height.
   useEffect(() => {
@@ -117,8 +120,11 @@ function Shell({ user }: { user: User }) {
       <main className="content">
         <ConflictBanner />
         <FolderNamesProvider>
-          {FEATURE_LIST.map(({ id, View }) => id === tab && <View key={id} navigate={choose} />)}
+          <FlowOpener.Provider value={setFlowTask}>
+            {FEATURE_LIST.map(({ id, View }) => id === tab && <View key={id} navigate={choose} />)}
+          </FlowOpener.Provider>
         </FolderNamesProvider>
+        {flowTask && <FlowPage key={flowTask} taskId={flowTask} onClose={() => setFlowTask(null)} />}
       </main>
 
       <nav className="tabs tabs-bottom" aria-label="Sections">

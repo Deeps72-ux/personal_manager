@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import type { FolderActions, LogActions, PriorityActions, SlotActions, TaskActions, TimerActions } from "../core/actions.ts";
+import type { FlowActions, FolderActions, LogActions, PriorityActions, SlotActions, TaskActions, TimerActions } from "../core/actions.ts";
 import type { AuthService, SessionHolder } from "../core/auth.ts";
 import type { ExportLogs } from "../core/export-logs.ts";
 import type { LocalStore } from "../core/ports.ts";
@@ -12,6 +12,7 @@ export interface Services {
   auth: AuthService;
   sync: SyncEngine;
   tasks: TaskActions;
+  flows: FlowActions;
   folders: FolderActions;
   priority: PriorityActions;
   slots: SlotActions;

@@ -8,7 +8,7 @@ import { DexieStore } from "./adapters/dexie-store.ts";
 import { HttpRemoteApi } from "./adapters/http-api.ts";
 import { SseChannel } from "./adapters/sse-channel.ts";
 import { BrowserFileSaver, XlsxLogWriter } from "./adapters/xlsx.ts";
-import { FolderActions, LogActions, PriorityActions, SlotActions, TaskActions, TimerActions } from "./core/actions.ts";
+import { FlowActions, FolderActions, LogActions, PriorityActions, SlotActions, TaskActions, TimerActions } from "./core/actions.ts";
 import { AuthService, SessionHolder } from "./core/auth.ts";
 import { ExportLogs } from "./core/export-logs.ts";
 import { SyncEngine } from "./core/sync-engine.ts";
@@ -43,6 +43,7 @@ const services: Services = {
   auth,
   sync,
   tasks: new TaskActions({ store: db, sync }),
+  flows: new FlowActions({ store: db, sync }),
   folders: new FolderActions({ store: db, sync }),
   priority,
   slots: new SlotActions({ store: db, sync, priority }),

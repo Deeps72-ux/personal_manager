@@ -6,7 +6,7 @@
  * ISOLATION RULE: every method that reads or writes user data takes `userId`
  * as its first argument. There is no way to call a repository "for all users".
  */
-import type { Day, Folder, LogEntry, Placement, HiddenActivity, PrioritySlot, PrioritySnapshot, Task, TaskPatch } from "@pm/shared";
+import type { Day, Flow, FlowFollow, Folder, LogEntry, Placement, HiddenActivity, PrioritySlot, PrioritySnapshot, Task, TaskPatch } from "@pm/shared";
 
 export interface UserRecord {
   id: string;
@@ -50,6 +50,10 @@ export interface TaskRepository {
   update(userId: string, id: string, patch: TaskPatch): Promise<void>;
   /** Where the task sits in the TASKS tab (null = top level) and its order there. */
   setFolder(userId: string, id: string, folderId: string | null, folderRank: string, folderTop: boolean): Promise<void>;
+  /** The task's flowchart (null = none). */
+  setFlow(userId: string, id: string, flow: Flow | null): Promise<void>;
+  /** Where the user is when following it (null = at the start). */
+  setFollow(userId: string, id: string, follow: FlowFollow | null): Promise<void>;
   delete(userId: string, id: string): Promise<void>;
 }
 

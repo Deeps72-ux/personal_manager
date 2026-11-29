@@ -1,7 +1,10 @@
 import type { CSSProperties, ReactNode } from "react";
 import type { Task } from "@pm/shared";
 import { formatDayLong } from "../core/views.ts";
+import { hasFlow } from "../core/flow.ts";
 import { FolderChip } from "./folder-chip.tsx";
+import { useOpenFlow } from "./flow-opener.tsx";
+import { FlowIcon } from "./icons.tsx";
 import { cardLook } from "./colors.ts";
 
 export { cardLook } from "./colors.ts";
@@ -17,6 +20,7 @@ export function TaskCard({
   style,
   className = "",
   tilt = true,
+  openable = false,
 }: {
   task: Task;
   index?: number;
@@ -32,11 +36,16 @@ export function TaskCard({
   style?: CSSProperties;
   className?: string;
   tilt?: boolean;
+  /** Double-click / double-tap opens the task's flowchart. */
+  openable?: boolean;
 }) {
   const look = cardLook(task.id);
+  const openFlow = useOpenFlow(task.id, openable);
+  const flow = hasFlow(task.flow);
   return (
     <article
-      className={`taskcard ${className}`}
+      {...openFlow}
+      className={`taskcard ${openable ? "openable" : ""} ${className}`}
       style={{ "--hue": look.hue, "--tilt": tilt ? `${look.tilt}deg` : "0deg", ...style } as CSSProperties}
     >
       {index !== undefined &&
@@ -56,7 +65,14 @@ export function TaskCard({
           <span className={`rank ${rankSet ? "rank-set" : ""}`}>#{rank ?? index + 1}</span>
         ))}
       <div className="taskcard-body">
-        <h3>{task.title}</h3>
+        <h3>
+          {task.title}
+          {flow && (
+            <span className="flow-mark" title="Has a flowchart (double-click to open)" aria-label="has a flowchart">
+              <FlowIcon />
+            </span>
+          )}
+        </h3>
         <FolderChip name={folder} />
         {task.description && <p className="desc">{task.description}</p>}
         {task.dueDate && <span className="due">Due {formatDayLong(task.dueDate)}</span>}

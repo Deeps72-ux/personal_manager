@@ -122,6 +122,8 @@ describe("migration 005", () => {
     db.exec("ALTER TABLE priority_history DROP COLUMN folder_ids");
     db.exec("ALTER TABLE priority_history DROP COLUMN task_ids");
     db.exec("ALTER TABLE priority_history DROP COLUMN ranks");
+    db.exec("ALTER TABLE tasks DROP COLUMN flow_follow");
+    db.exec("ALTER TABLE tasks DROP COLUMN flow");
     db.exec("ALTER TABLE tasks DROP COLUMN folder_top");
     db.exec("ALTER TABLE tasks DROP COLUMN folder_rank");
     db.exec("ALTER TABLE tasks DROP COLUMN folder_id");

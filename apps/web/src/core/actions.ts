@@ -24,8 +24,12 @@ import {
   splitByDay,
   uuidv7,
   uuidv7Time,
+  FlowSchema,
+  FlowFollowSchema,
   type Change,
   type Day,
+  type Flow,
+  type FlowFollow,
   type LogEntry,
   type NewChange,
   type PlanEntry,
@@ -53,6 +57,7 @@ import {
   type RankedCard,
 } from "./views.ts";
 import { snapshotList } from "./periods.ts";
+import { atStart, EMPTY_FLOW, validFollow } from "./flow.ts";
 
 async function record(tx: LocalTx, c: NewChange): Promise<Change> {
   const change = { changeId: uuidv7(), ...c } as Change;
@@ -176,6 +181,49 @@ export class TaskActions {
   async remove(taskId: string): Promise<void> {
     await this.deps.store.write(async (tx) => {
       await record(tx, { op: "deleteTask", taskId });
+    });
+    this.deps.sync.requestSync();
+  }
+}
+
+// ───────────── FLOWCHARTS ─────────────
+
+/**
+ * A task's FLOWCHART and where the user is when following it. Saving a
+ * flowchart with no steps removes it; saving one that no longer has the
+ * step Follow was on sends Follow back to the start.
+ */
+export class FlowActions {
+  private readonly deps: Deps;
+  constructor(deps: Deps) {
+    this.deps = deps;
+  }
+
+  async save(taskId: string, flow: Flow | null): Promise<void> {
+    const next = flow && flow.nodes.length > 0 ? flow : null;
+    if (next) {
+      const parsed = FlowSchema.safeParse(next);
+      if (!parsed.success) throw new ValidationError(`Can't save this flowchart: ${parsed.error.issues[0]?.message ?? "invalid"}`);
+    }
+    await this.deps.store.write(async (tx) => {
+      const task = await tx.getTask(taskId);
+      if (!task) throw new ValidationError("That task was deleted");
+      if (JSON.stringify(task.flow ?? null) === JSON.stringify(next)) return;
+      await record(tx, { op: "setTaskFlow", taskId, flow: next });
+      if (task.follow && JSON.stringify(validFollow(next ?? EMPTY_FLOW, task.follow)) !== JSON.stringify(task.follow)) {
+        await record(tx, { op: "setTaskFollow", taskId, follow: null });
+      }
+    });
+    this.deps.sync.requestSync();
+  }
+
+  /** Where Follow is now (the start = nothing kept). */
+  async follow(taskId: string, follow: FlowFollow | null): Promise<void> {
+    const next = follow && !atStart(follow) ? FlowFollowSchema.parse(follow) : null;
+    await this.deps.store.write(async (tx) => {
+      const task = await tx.getTask(taskId);
+      if (!task || JSON.stringify(task.follow ?? null) === JSON.stringify(next)) return;
+      await record(tx, { op: "setTaskFollow", taskId, follow: next });
     });
     this.deps.sync.requestSync();
   }

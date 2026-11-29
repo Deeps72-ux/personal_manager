@@ -137,6 +137,20 @@ export const changeHandlers: ChangeHandlers = {
     return applied;
   },
 
+  async setTaskFlow(repos, { userId, nowMs }, { taskId, flow }) {
+    if (!(await repos.tasks.get(userId, taskId))) return missingTask(repos, userId, taskId);
+    await repos.tasks.setFlow(userId, taskId, flow && flow.nodes.length > 0 ? flow : null);
+    await repos.changeLog.append(userId, "tasks", taskId, "upsert", nowMs);
+    return applied;
+  },
+
+  async setTaskFollow(repos, { userId, nowMs }, { taskId, follow }) {
+    if (!(await repos.tasks.get(userId, taskId))) return missingTask(repos, userId, taskId);
+    await repos.tasks.setFollow(userId, taskId, follow);
+    await repos.changeLog.append(userId, "tasks", taskId, "upsert", nowMs);
+    return applied;
+  },
+
   async moveTask(repos, { userId, nowMs }, { taskId, rank }) {
     if (!(await repos.placements.get(userId, taskId))) return missingTask(repos, userId, taskId);
     await repos.placements.setRank(userId, taskId, rank);

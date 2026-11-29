@@ -11,6 +11,7 @@ import { z } from "zod";
 import { DAY_SECONDS, isValidDay } from "./day.ts";
 import { isUuidV7 } from "./ids.ts";
 import { isValidRank } from "./rank.ts";
+import { FlowFollowSchema, FlowSchema } from "./flow.ts";
 
 export const LIMITS = {
   titleMax: 200,
@@ -35,6 +36,8 @@ const Description = z.string().max(LIMITS.descriptionMax).nullable();
  * ignores them, except that cards show the name of the task's folder.
  * Missing/null rank = a task from an older version, ordered by its priority
  * rank until it is moved.
+ * `flow`: the task's FLOWCHART (its steps); `follow`: where the user is when
+ * following it step by step. Missing/null = none / at the start.
  */
 export const TaskSchema = z.strictObject({
   id: IdSchema,
@@ -44,6 +47,8 @@ export const TaskSchema = z.strictObject({
   folderId: IdSchema.nullish(),
   folderRank: RankSchema.nullish(),
   folderTop: z.boolean().nullish(),
+  flow: FlowSchema.nullish(),
+  follow: FlowFollowSchema.nullish(),
 });
 export type Task = z.infer<typeof TaskSchema>;
 

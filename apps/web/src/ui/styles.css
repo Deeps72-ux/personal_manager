@@ -2294,3 +2294,451 @@ textarea {
 .period-ask p {
   margin: 0 0 0.6rem;
 }
+
+/* ───────────── task FLOWCHART page ───────────── */
+.taskcard.openable {
+  touch-action: manipulation; /* a double-tap opens the flowchart, it never zooms */
+}
+.flow-mark {
+  display: inline-grid;
+  vertical-align: middle;
+  margin-left: 0.35rem;
+  color: var(--primary);
+  opacity: 0.8;
+}
+.flow-mark svg {
+  width: 15px;
+  height: 15px;
+}
+.flow-page {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+}
+.flow-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6rem 16px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+.flow-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 1.1rem;
+}
+.flow-title span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.flow-title svg {
+  color: var(--primary);
+  flex: none;
+}
+.flow-back {
+  display: inline-flex;
+  align-items: center;
+  max-width: 40%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.flow-back svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.flow-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  padding: 0.6rem 16px 0;
+  max-width: 980px;
+  width: 100%;
+  margin: 0 auto;
+}
+.flow-views {
+  width: min(360px, 100%);
+}
+.flow-tools {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-left: auto;
+}
+.flow-error {
+  max-width: 980px;
+  width: 100%;
+  margin: 0.4rem auto 0;
+  padding: 0 16px;
+}
+.flow-body {
+  flex: 1;
+  overflow: auto;
+  padding: 0.75rem 16px 2rem;
+  max-width: 980px;
+  width: 100%;
+  margin: 0 auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Steps */
+.flow-list {
+  display: grid;
+  gap: 0.5rem;
+}
+.flow-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+.flow-row {
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.5rem;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--primary);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.flow-row.kind-decision {
+  border-left-color: var(--warn);
+}
+.flow-row.kind-loop {
+  border-left-color: var(--success);
+}
+.flow-row-main {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.flow-num {
+  flex: none;
+  min-width: 1.4rem;
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.flow-row select,
+.flow-more select,
+.flow-loop-mode select {
+  font: inherit;
+  font-size: 0.9rem;
+  padding: 0.45rem 0.4rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: inherit;
+  max-width: 100%;
+}
+.flow-kind {
+  flex: none;
+  width: 6.6rem;
+}
+.flow-text {
+  flex: 1;
+  min-width: 0;
+  padding: 0.45rem 0.6rem;
+}
+.flow-loop-mode {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding-left: 1.8rem;
+}
+.flow-times {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-weight: 400;
+}
+.flow-times input {
+  width: 5rem;
+  padding: 0.4rem 0.5rem;
+}
+.flow-more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  padding-left: 1.8rem;
+}
+.flow-note-edit {
+  display: flex;
+  gap: 0.3rem;
+  align-items: start;
+  padding-left: 1.8rem;
+}
+.flow-note-edit textarea {
+  font-size: 0.95rem;
+  padding: 0.45rem 0.6rem;
+}
+.flow-link {
+  margin: 0;
+  padding-left: 1.8rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+}
+.flow-branches {
+  display: grid;
+  gap: 0.5rem;
+}
+@media (min-width: 760px) {
+  .flow-branches {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+.flow-branch {
+  margin-left: 1.2rem;
+  padding: 0.4rem 0 0.2rem 0.6rem;
+  border-left: 2px dashed var(--border);
+}
+.flow-branch-label {
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  margin-bottom: 0.35rem;
+}
+.branch-yes > .flow-branch-label {
+  color: var(--success);
+}
+.branch-no > .flow-branch-label {
+  color: var(--danger);
+}
+.flow-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.flow-add button {
+  border-style: dashed;
+  color: var(--muted);
+}
+.flow-drop-sub {
+  justify-self: start;
+  margin-left: 1.8rem;
+}
+
+/* Chart */
+.flow-chart-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.4rem;
+}
+.flow-crumbs {
+  font-size: 0.9rem;
+  min-width: 0;
+}
+.flow-crumbs .crumb[aria-current="true"] {
+  font-weight: 700;
+}
+.flow-zoom {
+  display: flex;
+  flex: none;
+}
+.flow-zoom .icon {
+  font-size: 1.3rem;
+  font-weight: 600;
+}
+.flow-chart {
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  max-height: calc(100dvh - 220px);
+  min-height: 240px;
+}
+.flow-chart svg {
+  display: block;
+  margin: 0 auto;
+}
+.flow-edge polyline {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.6;
+}
+.flow-arrowhead {
+  fill: var(--muted);
+}
+.flow-edge-label {
+  font-size: 12px;
+  font-weight: 600;
+  fill: var(--muted);
+}
+.flow-join {
+  fill: var(--muted);
+}
+.flow-box rect,
+.flow-box polygon {
+  fill: var(--primary-soft);
+  stroke: var(--primary);
+  stroke-width: 1.5;
+}
+.flow-box.shape-pill rect {
+  fill: var(--surface-2);
+  stroke: var(--muted);
+}
+.flow-box.shape-decision polygon {
+  fill: color-mix(in srgb, var(--warn) 14%, var(--surface));
+  stroke: var(--warn);
+}
+.flow-box.shape-loop rect {
+  fill: color-mix(in srgb, var(--success) 13%, var(--surface));
+  stroke: var(--success);
+  stroke-dasharray: 5 3;
+}
+.flow-box text {
+  font-size: 14px;
+  fill: var(--text);
+  pointer-events: none;
+  user-select: none;
+}
+.flow-box .flow-extras {
+  font-size: 12px;
+  fill: var(--muted);
+}
+.flow-box.clickable {
+  cursor: pointer;
+  touch-action: none;
+}
+.flow-box.dragging {
+  opacity: 0.85;
+  cursor: grabbing;
+}
+.flow-box.current rect,
+.flow-box.current polygon {
+  stroke-width: 3.5;
+  fill: var(--primary);
+}
+.flow-box.current text {
+  fill: var(--primary-ink);
+  font-weight: 700;
+}
+
+/* Follow */
+.flow-follow {
+  display: grid;
+  gap: 0.75rem;
+  max-width: 620px;
+  margin: 0 auto;
+}
+.follow-where {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.follow-card {
+  display: grid;
+  gap: 0.9rem;
+  justify-items: center;
+  text-align: center;
+  padding: 2rem 1.25rem;
+  border-radius: 20px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-top: 6px solid var(--primary);
+  box-shadow: var(--shadow);
+}
+.follow-card.kind-decision {
+  border-top-color: var(--warn);
+}
+.follow-card.kind-loop,
+.follow-card.loopEnd {
+  border-top-color: var(--success);
+}
+.follow-card.finished {
+  border-top-color: var(--success);
+}
+.follow-card h3 {
+  font-size: clamp(1.4rem, 5vw, 2rem);
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.follow-kind {
+  margin: 0;
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+.follow-note {
+  margin: 0;
+  color: var(--muted);
+  white-space: pre-wrap;
+  max-width: 46ch;
+}
+.follow-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.6rem;
+  margin-top: 0.4rem;
+}
+.follow-buttons .big {
+  min-width: 8rem;
+  padding: 0.8rem 1.4rem;
+  font-size: 1.1rem;
+}
+.follow-round {
+  text-align: center;
+  margin: 0;
+}
+.follow-foot {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+@media (max-width: 560px) {
+  .flow-row {
+    padding: 0.4rem;
+  }
+  .flow-row-main {
+    flex-wrap: wrap;
+  }
+  .flow-kind {
+    width: auto;
+    font-size: 0.85rem;
+    padding: 0.3rem 0.3rem;
+  }
+  /* The text gets its own full line under the number and kind. */
+  .flow-text {
+    order: 3;
+    flex-basis: 100%;
+  }
+  .flow-row-main .icon {
+    margin-left: auto;
+  }
+  .flow-branch {
+    margin-left: 0.3rem;
+    padding-left: 0.45rem;
+  }
+  .flow-loop-mode,
+  .flow-more,
+  .flow-note-edit,
+  .flow-link {
+    padding-left: 0;
+  }
+}

@@ -543,7 +543,7 @@ function TaskItem({ task, actions }: { task: Task; actions: ReactNode }) {
       aria-label={task.title}
       tabIndex={-1}
     >
-      <TaskCard task={task} tilt={false} actions={actions} />
+      <TaskCard task={task} tilt={false} actions={actions} openable />
     </div>
   );
 }

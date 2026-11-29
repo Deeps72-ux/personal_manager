@@ -1,4 +1,4 @@
-import type { Change, Task, TaskPatch } from "@pm/shared";
+import type { Change, Flow, Task, TaskPatch } from "@pm/shared";
 import type { LocalTx } from "./ports.ts";
 
 /**
@@ -33,6 +33,19 @@ export async function applyChangeLocally(tx: LocalTx, change: Change): Promise<v
     case "updateTask": {
       const task = await tx.getTask(change.taskId);
       if (task) await tx.putTask(patchTask(task, change.patch));
+      return;
+    }
+    case "setTaskFlow": {
+      const task = await tx.getTask(change.taskId);
+      if (task) await tx.putTask(withFlow(task, change.flow && change.flow.nodes.length > 0 ? change.flow : null));
+      return;
+    }
+    case "setTaskFollow": {
+      const task = await tx.getTask(change.taskId);
+      if (task) {
+        const { follow: _, ...rest } = task;
+        await tx.putTask(change.follow ? { ...rest, follow: change.follow } : rest);
+      }
       return;
     }
     case "moveTask": {
@@ -150,6 +163,12 @@ async function isSelfOrAncestor(tx: LocalTx, folderId: string, target: string): 
     id = (await tx.getFolder(id))?.parentId ?? null;
   }
   return false;
+}
+
+/** The task with this flowchart (null: none, the field left out). */
+function withFlow(task: Task, flow: Flow | null): Task {
+  const { flow: _, ...rest } = task;
+  return flow ? { ...rest, flow } : rest;
 }
 
 /** Field-level patch: only fields present in the patch change. */

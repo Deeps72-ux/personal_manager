@@ -1,5 +1,5 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
-import type { Placement, Task, TaskPatch } from "@pm/shared";
+import type { Flow, FlowFollow, Placement, Task, TaskPatch } from "@pm/shared";
 import type { PlacementRepository, TaskRepository } from "../../ports/repositories.ts";
 import { selectIn, type Row } from "./sql.ts";
 
@@ -11,6 +11,8 @@ const toTask = (r: Row): Task => ({
   folderId: (r.folder_id as string | null) ?? null,
   folderRank: (r.folder_rank as string | null) ?? null,
   folderTop: r.folder_top === 1,
+  ...(typeof r.flow === "string" ? { flow: JSON.parse(r.flow) as Flow } : {}),
+  ...(typeof r.flow_follow === "string" ? { follow: JSON.parse(r.flow_follow) as FlowFollow } : {}),
 });
 
 /** Patch field → column. A whitelist: nothing else can ever reach the SQL. */
@@ -39,9 +41,30 @@ export class SqliteTaskRepository implements TaskRepository {
   async insert(userId: string, t: Task) {
     this.db
       .prepare(
-        "INSERT INTO tasks (user_id, id, title, description, due_date, folder_id, folder_rank, folder_top) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO tasks (user_id, id, title, description, due_date, folder_id, folder_rank, folder_top, flow, flow_follow) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       )
-      .run(userId, t.id, t.title, t.description, t.dueDate, t.folderId ?? null, t.folderRank ?? null, t.folderTop ? 1 : 0);
+      .run(
+        userId,
+        t.id,
+        t.title,
+        t.description,
+        t.dueDate,
+        t.folderId ?? null,
+        t.folderRank ?? null,
+        t.folderTop ? 1 : 0,
+        t.flow ? JSON.stringify(t.flow) : null,
+        t.follow ? JSON.stringify(t.follow) : null,
+      );
+  }
+
+  async setFlow(userId: string, id: string, flow: Flow | null) {
+    this.db.prepare("UPDATE tasks SET flow = ? WHERE user_id = ? AND id = ?").run(flow ? JSON.stringify(flow) : null, userId, id);
+  }
+
+  async setFollow(userId: string, id: string, follow: FlowFollow | null) {
+    this.db
+      .prepare("UPDATE tasks SET flow_follow = ? WHERE user_id = ? AND id = ?")
+      .run(follow ? JSON.stringify(follow) : null, userId, id);
   }
 
   async setFolder(userId: string, id: string, folderId: string | null, folderRank: string, folderTop: boolean) {

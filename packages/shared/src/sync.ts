@@ -23,6 +23,7 @@ import {
   TaskPatchSchema,
   TaskSchema,
 } from "./entities.ts";
+import { FlowFollowSchema, FlowSchema } from "./flow.ts";
 
 export const SYNC_LIMITS = {
   /** Max changes in one push request. */
@@ -50,6 +51,10 @@ export const ChangeSchema = z.discriminatedUnion("op", [
   z.strictObject({ ...base, op: z.literal("setFolderUserRank"), folderId: IdSchema, userRank: z.int().min(1).max(MAX_PRIORITY_RANK).nullable() }),
   /** Field-level patch: only changed fields travel, so edits merge. */
   z.strictObject({ ...base, op: z.literal("updateTask"), taskId: IdSchema, patch: TaskPatchSchema }),
+  /** Replace a task's FLOWCHART (null = none). The latest save wins. */
+  z.strictObject({ ...base, op: z.literal("setTaskFlow"), taskId: IdSchema, flow: FlowSchema.nullable() }),
+  /** Where the user is when following a task's flowchart (null = at the start). */
+  z.strictObject({ ...base, op: z.literal("setTaskFollow"), taskId: IdSchema, follow: FlowFollowSchema.nullable() }),
   /** Hard delete of task + placement. Logs are untouched. */
   z.strictObject({ ...base, op: z.literal("deleteTask"), taskId: IdSchema }),
   /** Drag-and-drop in PRIORITY: only this card's rank changes. */

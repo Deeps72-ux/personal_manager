@@ -134,3 +134,47 @@ export const ScheduleIcon = () => (
     <path d="M12 13v3l2 1.5" />
   </svg>
 );
+
+/** A task's flowchart: a box, a decision diamond, a box. */
+export const FlowIcon = () => (
+  <svg {...props}>
+    <rect x="8" y="2" width="8" height="5" rx="1" />
+    <path d="M12 7v2.5M12 9.5l4 3-4 3-4-3z" />
+    <path d="M12 15.5V17" />
+    <rect x="8" y="17" width="8" height="5" rx="1" />
+  </svg>
+);
+
+export const UndoIcon = () => (
+  <svg {...props}>
+    <path d="M9 14 4 9l5-5" />
+    <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+  </svg>
+);
+
+export const RedoIcon = () => (
+  <svg {...props}>
+    <path d="m15 14 5-5-5-5" />
+    <path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" />
+  </svg>
+);
+
+export const ArrowUpIcon = () => (
+  <svg {...props}>
+    <path d="M12 19V5M5 12l7-7 7 7" />
+  </svg>
+);
+
+export const ArrowDownIcon = () => (
+  <svg {...props}>
+    <path d="M12 5v14M5 12l7 7 7-7" />
+  </svg>
+);
+
+export const MoreIcon = () => (
+  <svg {...props}>
+    <circle cx="5" cy="12" r="1" />
+    <circle cx="12" cy="12" r="1" />
+    <circle cx="19" cy="12" r="1" />
+  </svg>
+);

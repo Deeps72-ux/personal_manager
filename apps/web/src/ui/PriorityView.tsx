@@ -398,6 +398,7 @@ function SortableCard({
           onRank={onRank}
           actions={actions}
           folder={folder}
+          openable
         />
       ) : (
         <FolderCard card={card} count={count} index={index} rank={rank} rankSet={exact && card.source === "card"} onRank={onRank} actions={actions} />

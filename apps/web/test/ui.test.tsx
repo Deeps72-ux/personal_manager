@@ -7,7 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { todayLocal, type Change, type PullResponse } from "@pm/shared";
 import { MemorySessionStore, MemoryStore } from "../src/adapters/memory-store.ts";
-import { FolderActions, LogActions, PriorityActions, SlotActions, TaskActions, TimerActions } from "../src/core/actions.ts";
+import { FlowActions, FolderActions, LogActions, PriorityActions, SlotActions, TaskActions, TimerActions } from "../src/core/actions.ts";
 import { AuthService, SessionHolder } from "../src/core/auth.ts";
 import { ExportLogs } from "../src/core/export-logs.ts";
 import type { RemoteApi } from "../src/core/ports.ts";
@@ -61,6 +61,7 @@ function renderApp() {
     sync,
     auth: new AuthService({ api, sessions: new MemorySessionStore(), store, holder }),
     tasks: new TaskActions({ store, sync }),
+    flows: new FlowActions({ store, sync }),
     folders: new FolderActions({ store, sync }),
     priority,
     slots: new SlotActions({ store, sync, priority }),
@@ -176,6 +177,88 @@ describe("PWA UI", () => {
         "deleteTask",
       ]),
     );
+  });
+
+  it("FLOWCHART: double-click a card (TASKS or PRIORITY) to write steps, see the chart, and follow them", async () => {
+    const { user, api, services } = renderApp();
+    await signUp(user);
+    const t = await listed(services, { title: "Report" });
+    await user.click(nav().getByRole("button", { name: /Tasks/ }));
+
+    // A single click does nothing; a double-click opens the flowchart page.
+    const card = (await screen.findByText("Report")).closest("article")!;
+    await user.click(card);
+    expect(screen.queryByRole("dialog", { name: "Flowchart: Report" })).toBeNull();
+    await user.dblClick(card);
+    const page = within(await screen.findByRole("dialog", { name: "Flowchart: Report" }));
+    expect(page.getByRole("tab", { name: "Steps" }).getAttribute("aria-selected")).toBe("true");
+
+    // Steps: a step, a yes/no question with a step for yes, and a loop run twice.
+    await user.click(page.getByRole("button", { name: "+ Step" }));
+    await user.type(page.getByLabelText("Step 1"), "Open laptop");
+    await user.click(page.getAllByRole("button", { name: "+ Decision" }).at(-1)!);
+    await user.type(page.getByLabelText("Decision 2"), "Mail over 20");
+    const yes = within(document.querySelector(".branch-yes") as HTMLElement);
+    await user.click(yes.getByRole("button", { name: "+ Step" }));
+    await user.type(yes.getByLabelText("Step 1"), "Archive old mail");
+    await user.click(page.getAllByRole("button", { name: "+ Loop" }).at(-1)!);
+    await user.type(page.getByLabelText("Loop 3"), "Write a section");
+    await user.selectOptions(page.getByLabelText("Repeat how"), "times");
+    await user.clear(page.getByLabelText("Times"));
+    await user.type(page.getByLabelText("Times"), "2");
+    const body = within(document.querySelector(".branch-body") as HTMLElement);
+    await user.click(body.getByRole("button", { name: "+ Step" }));
+    await user.type(body.getByLabelText("Step 1"), "Type");
+
+    // Undo takes back the last edit; redo puts it back.
+    await user.click(page.getByRole("button", { name: "Undo" }));
+    expect((page.getAllByLabelText("Step 1").at(-1) as HTMLInputElement).value).toBe("");
+    await user.click(page.getByRole("button", { name: "Redo" }));
+    expect((page.getAllByLabelText("Step 1").at(-1) as HTMLInputElement).value).toBe("Type");
+
+    // Chart: drawn from the steps.
+    await user.click(page.getByRole("tab", { name: "Chart" }));
+    const chart = within(page.getByRole("img", { name: "Flowchart" }));
+    for (const text of ["Start", "Open laptop", "Mail over 20", "Archive old mail", "End", "Yes", "No", "again", "done"]) {
+      expect(chart.getAllByText(text, { exact: false }).length).toBeGreaterThan(0);
+    }
+
+    // Follow: one step at a time.
+    await user.click(page.getByRole("tab", { name: "Follow" }));
+    await page.findByRole("heading", { name: "Open laptop" });
+    await user.click(page.getByRole("button", { name: "Next" }));
+    await page.findByRole("heading", { name: "Mail over 20" });
+    await user.click(page.getByRole("button", { name: "No" }));
+    await page.findByRole("heading", { name: "Repeat 2×: Write a section" });
+    await user.click(page.getByRole("button", { name: "Start round 1" }));
+    await page.findByRole("heading", { name: "Type" });
+    expect(page.getByText("Round 1 of 2")).toBeTruthy();
+    await user.click(page.getByRole("button", { name: "Next" }));
+    await page.findByRole("heading", { name: "Round 1 of 2 done" });
+    await user.click(page.getByRole("button", { name: "Round 2 of 2" }));
+
+    // Closed and opened again (from PRIORITY): it remembers where you stopped.
+    await user.click(page.getByRole("button", { name: "Close flowchart" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Flowchart: Report" })).toBeNull());
+    await user.click(nav().getByRole("button", { name: /Priority/ }));
+    const listed2 = (await screen.findAllByText("Report")).map((e) => e.closest("article")).find(Boolean)!;
+    // The card shows a small mark: it has a flowchart.
+    expect(within(listed2).getByLabelText("has a flowchart")).toBeTruthy();
+    await user.dblClick(listed2);
+    const again = within(await screen.findByRole("dialog", { name: "Flowchart: Report" }));
+    expect(again.getByRole("tab", { name: "Follow" }).getAttribute("aria-selected")).toBe("true");
+    await again.findByRole("heading", { name: "Type" });
+    expect(again.getByText("Round 2 of 2")).toBeTruthy();
+    await user.click(again.getByRole("button", { name: "Next" }));
+    await user.click(await again.findByRole("button", { name: "Continue" }));
+    await again.findByRole("heading", { name: "All steps done" });
+    await user.click(again.getByRole("button", { name: "Start again" }));
+    await again.findByRole("heading", { name: "Open laptop" });
+
+    const saved = (await services.store.listTasks()).find((x) => x.id === t.id)!;
+    expect(saved.flow!.nodes.map((n) => n.kind)).toEqual(["step", "decision", "loop"]);
+    await waitFor(() => expect(api.pushed.some((c) => c.op === "setTaskFlow")).toBe(true));
+    expect(api.pushed.some((c) => c.op === "setTaskFollow")).toBe(true);
   });
 
   it("TASKS folders: create, open, add inside, path back, Move to…, rename, remove with everything in it", async () => {
