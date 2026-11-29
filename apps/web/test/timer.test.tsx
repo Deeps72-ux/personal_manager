@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { todayLocal, uuidv7 } from "@pm/shared";
+import { todayLocal, uuidv7, type LogEntry } from "@pm/shared";
 import { MemoryStore } from "../src/adapters/memory-store.ts";
 import { LogActions, PriorityActions, TaskActions, TimerActions } from "../src/core/actions.ts";
-import { chipText } from "../src/core/views.ts";
+import { acceptsTyping, chipText, pastActivities } from "../src/core/views.ts";
 import { ServicesProvider, type Services } from "../src/ui/services.tsx";
 import { formatElapsed } from "../src/ui/timer-store.ts";
 import { clampView, DOUBLE_TAP_MS, MIN_VIEW_MS, tickTimes } from "../src/ui/SplitBar.tsx";
@@ -284,6 +284,16 @@ describe("TimerView task cards", () => {
     expect(screen.getByRole("alert").textContent).toMatch(/One activity per log/);
     fireEvent.change(bar()!, { target: { value: "Reading; " } }); // spaces are fine
     expect(barText()).toBe("Reading; ");
+  });
+
+  it("text that already has something after the ';' can still be fixed with backspace", () => {
+    expect(acceptsTyping("SLEEP;Movie/Anime;", "SLEEP;Movie/Anime", [])).toBe(true); // deleting
+    expect(acceptsTyping("SLEEP;", "SLEEP;", [])).toBe(true);
+    expect(acceptsTyping("SLEEP;", "SLEEP;M", [])).toBe(false); // adding
+    expect(acceptsTyping("Read", "Read;write;", ["Read;write"])).toBe(true); // an older task title, exactly
+    // An older log with two activities in one is not offered as a chip.
+    const log = (title: string): LogEntry => ({ id: uuidv7(), day: "2026-11-20", seconds: 60, taskTitle: title });
+    expect(pastActivities([log("SLEEP;Movie/Anime"), log("Sleep")], [], "s")).toEqual(["Sleep"]);
   });
 
   it("logs one activity, the ';' added if left out", async () => {

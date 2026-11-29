@@ -7,9 +7,9 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from "react";
-import { LIMITS, ONE_ACTIVITY_ERROR, hasTextAfterSeparator } from "@pm/shared";
+import { LIMITS, ONE_ACTIVITY_ERROR } from "@pm/shared";
 import { piecesToLog, singleSegment, type Segment } from "../core/split.ts";
-import { chipText, filterPicks, pad2, pickOrder } from "../core/views.ts";
+import { acceptsTyping, chipText, filterPicks, pad2, pickOrder } from "../core/views.ts";
 import { cardLook, useActivityHue } from "./colors.ts";
 import { CheckIcon, XIcon } from "./icons.tsx";
 import { SplitBar } from "./SplitBar.tsx";
@@ -167,7 +167,7 @@ export function TimerView() {
 
   const type = (v: string) => {
     // One activity per log: a second one (anything after ";") is not accepted.
-    if (hasTextAfterSeparator(v) && !(tasks ?? []).some((t) => chipText(t.title) === v.trim())) {
+    if (!acceptsTyping(value, v, (tasks ?? []).map((t) => t.title))) {
       setError(ONE_ACTIVITY_ERROR);
       return;
     }

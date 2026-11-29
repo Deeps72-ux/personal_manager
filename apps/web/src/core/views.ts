@@ -4,6 +4,7 @@
 import {
   activityKey,
   compareRanked,
+  hasTextAfterSeparator,
   daysInMonth,
   sumSeconds,
   uuidv7Time,
@@ -389,7 +390,8 @@ export function activityStats(
   const stats = new Map<string, ActivityStat>();
   for (const e of entries) {
     const key = activityKey(e.taskTitle);
-    if (!key || taskKeys.has(key)) continue;
+    // Older logs with two activities in one ("A;B") can't be logged again as one: no chip.
+    if (!key || taskKeys.has(key) || key.includes(";")) continue;
     const t = e.startMs ?? uuidv7Time(e.id);
     const cur = stats.get(key);
     if (!cur) stats.set(key, { key, title: e.taskTitle.trim(), count: 1, lastMs: t, hidden: hiddenSet.has(key) });
@@ -421,6 +423,19 @@ export function pastActivities(
     .sort((a, b) => starts(a.title) - starts(b.title) || b.lastMs - a.lastMs)
     .slice(0, limit)
     .map((x) => x.title);
+}
+
+/**
+ * May the bar text change from `prev` to `next`? One activity per log:
+ * nothing may be ADDED after the ";" (a task title that itself contains
+ * ";" is fine when typed exactly). Deleting is always allowed, so text that
+ * already breaks the rule (pasted, or an older value) can be fixed with
+ * backspace.
+ */
+export function acceptsTyping(prev: string, next: string, taskTitles: readonly string[]): boolean {
+  if (!hasTextAfterSeparator(next)) return true;
+  if (taskTitles.some((t) => chipText(t) === next.trim())) return true;
+  return next.length < prev.length;
 }
 
 /** TIMER chip: the bar becomes exactly `title;` (one activity per log). */

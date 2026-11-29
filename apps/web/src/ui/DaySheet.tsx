@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
-import { effectiveHistory, formatPercent, formatSeconds, hasTextAfterSeparator, LIMITS, ONE_ACTIVITY_ERROR, sumSeconds, type Day } from "@pm/shared";
+import { effectiveHistory, formatPercent, formatSeconds, LIMITS, ONE_ACTIVITY_ERROR, sumSeconds, type Day } from "@pm/shared";
 import { logSlices } from "../core/insights.ts";
 import { activityFolders } from "../core/folders.ts";
 import { daySegments, openIndexAt, piecesToLog, TIMER_LABEL, type Segment } from "../core/split.ts";
 import { dayLayout, knownSpan } from "../core/timeline.ts";
-import { chipText, filterPicks, formatDayLong, pad2, pickOrder } from "../core/views.ts";
+import { acceptsTyping, chipText, filterPicks, formatDayLong, pad2, pickOrder } from "../core/views.ts";
 import { cardLook, useActivityHue } from "./colors.ts";
 import { ChevronLeft, XIcon } from "./icons.tsx";
 import { useLive, useServices } from "./services.tsx";
@@ -81,7 +81,7 @@ export function DaySheet({ day, onBack }: { day: Day; onBack: () => void }) {
 
   const setText = (v: string) => {
     if (!picked) return;
-    if (hasTextAfterSeparator(v) && !(tasks ?? []).some((t) => chipText(t.title) === v.trim())) {
+    if (!acceptsTyping(picked.text, v, (tasks ?? []).map((t) => t.title))) {
       setError(ONE_ACTIVITY_ERROR);
       return;
     }
