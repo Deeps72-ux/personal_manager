@@ -477,6 +477,39 @@ export class FolderActions {
     });
     if (moved) this.deps.sync.requestSync();
   }
+
+  /**
+   * COPY a task into `folderId` (null = top level; its own folder is fine):
+   * a NEW, independent card at the very top there. It keeps the title,
+   * description, due date, mode, flowchart and diary notes. Following the
+   * flowchart starts again from the beginning. It does not join the priority list, it is never a
+   * reminder card, and past logs stay with the original. Same title: a
+   * later log of it links to both cards. Null if the task is gone.
+   */
+  async copyTask(taskId: string, folderId: FolderId): Promise<Task | null> {
+    const copy = await this.deps.store.write(async (tx) => {
+      const task = await tx.getTask(taskId);
+      if (!task || task.deletedAt != null) return null;
+      const tree = await treeIn(tx);
+      const target = folderId && tree.has(folderId) ? folderId : null;
+      const copy: Task = {
+        id: uuidv7(),
+        title: task.title,
+        description: task.description,
+        dueDate: task.dueDate,
+        folderId: target,
+        folderRank: rankFor(tree, target, "task", null, TOP),
+        folderTop: true,
+        ...(task.flow ? { flow: task.flow } : {}),
+        ...(task.mode ? { mode: task.mode } : {}),
+        ...(task.notes && task.notes.length > 0 ? { notes: task.notes } : {}),
+      };
+      await record(tx, { op: "createTask", task: copy });
+      return copy;
+    });
+    if (copy) this.deps.sync.requestSync();
+    return copy;
+  }
 }
 
 function taskError(title: string, description: string | null, dueDate: string | null): string {

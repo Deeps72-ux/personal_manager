@@ -16,7 +16,7 @@ import { LIMITS, type Folder, type Task } from "@pm/shared";
 import type { Slot } from "../core/actions.ts";
 import { buildFolderTree, type Entry, type FolderId, type FolderTree } from "../core/folders.ts";
 import { isQueued } from "../core/views.ts";
-import { FolderIcon, FolderPlusIcon, ListPlusIcon, MoveIcon, PencilIcon, XIcon } from "./icons.tsx";
+import { CopyIcon, FolderIcon, FolderPlusIcon, ListPlusIcon, MoveIcon, PencilIcon, XIcon } from "./icons.tsx";
 import { useLive, useServices } from "./services.tsx";
 import { TaskCard } from "./TaskCard.tsx";
 import { PhotoPanel } from "./PhotoPanel.tsx";
@@ -90,6 +90,7 @@ export function TasksView() {
   const [notice, setNotice] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [moving, setMoving] = useState<Item | null>(null);
+  const [copying, setCopying] = useState<string | null>(null); // taskId whose "Copy to…" is open
 
   const add = async (e: FormEvent) => {
     e.preventDefault();
@@ -291,6 +292,17 @@ export function TasksView() {
                             </button>
                             <button
                               className="icon"
+                              aria-label={`Copy ${t.title}`}
+                              title="Copy to…"
+                              onClick={() => {
+                                setError(null);
+                                setCopying(t.id);
+                              }}
+                            >
+                              <CopyIcon />
+                            </button>
+                            <button
+                              className="icon"
                               aria-label={`Move ${t.title}`}
                               title="Move to…"
                               onClick={() => setMoving({ kind: "task", id: t.id })}
@@ -320,7 +332,7 @@ export function TasksView() {
       {data && data.tasks.length + data.folders.length > 0 && (
         <p className="hint">
           New tasks and folders, and anything moved in, go to the very top. Drag a card or folder onto a folder to move it in,
-          or onto a name in the path above to move it out. Tap the list-plus icon to add a task or a whole folder to the top of
+          or onto a name in the path above to move it out. The copy icon puts a separate duplicate of a card in any folder. Tap the list-plus icon to add a task or a whole folder to the top of
           your priority list. Removing a task never changes days you already logged.
         </p>
       )}
@@ -335,6 +347,24 @@ export function TasksView() {
             if (ok) setMoving(null);
           }}
           onClose={() => setMoving(null)}
+          error={error}
+        />
+      )}
+
+      {copying && tree && data && (
+        <MoveDialog
+          tree={tree}
+          item={{ kind: "task", id: copying }}
+          copy
+          {...describe(tree, data.tasks, { kind: "task", id: copying })}
+          onPick={async (target) => {
+            const ok = await attempt(() => folders.copyTask(copying, target));
+            if (!ok) return;
+            setCopying(null);
+            const name = data.tasks.find((t) => t.id === copying)?.title ?? "";
+            setNotice(`Copied “${name}” to the top of ${target ? (tree.get(target)?.name ?? "the folder") : "Tasks"}.`);
+          }}
+          onClose={() => setCopying(null)}
           error={error}
         />
       )}
@@ -775,9 +805,12 @@ function MoveDialog({
   onPick,
   onClose,
   error,
+  copy = false,
 }: {
   tree: FolderTree;
   item: Item;
+  /** "Copy to…": any folder, its own included (a copy lands next to the original). */
+  copy?: boolean;
   name: string;
   where: FolderId;
   onPick: (target: FolderId) => void;
@@ -785,13 +818,16 @@ function MoveDialog({
   error: string | null;
 }) {
   // Not where it already is, and a folder never into itself or its own sub-folders.
-  const blocked = (target: FolderId) => target === where || (item.kind === "folder" && tree.contains(item.id, target));
+  const blocked = (target: FolderId) => !copy && (target === where || (item.kind === "folder" && tree.contains(item.id, target)));
+  const verb = copy ? "Copy" : "Move";
 
   return (
     <div className="modal-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal move-modal" role="dialog" aria-modal="true" aria-label={`Move ${name}`}>
+      <div className="modal move-modal" role="dialog" aria-modal="true" aria-label={`${verb} ${name}`}>
         <div className="modal-head">
-          <h2>Move “{name}” to…</h2>
+          <h2>
+            {verb} “{name}” to…
+          </h2>
           <button className="icon" aria-label="Close" onClick={onClose}>
             <XIcon />
           </button>

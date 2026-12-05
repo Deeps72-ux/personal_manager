@@ -89,6 +89,45 @@ function setup() {
 }
 
 describe("FolderActions", () => {
+  it("copies a task into any folder as a separate card at the top; keeps its content, not its list place or progress", async () => {
+    const app = setup();
+    const work = await app.folders.create("Work");
+    const home = await app.folders.create("Home");
+    const t = await app.tasks.create({ title: "Write report", dueDate: "2026-12-10", folderId: work });
+    await app.tasks.setDescription(t.id, "Q4 numbers");
+    await app.tasks.addNote(t.id, "started", 1_000);
+    await app.priority.setMode(t.id, "async");
+    const flow = { nodes: [{ id: "s1", kind: "step" as const, text: "Draft" }] };
+    await app.store.write(async (tx) => {
+      const cur = (await tx.getTask(t.id))!;
+      await tx.putTask({ ...cur, flow, follow: { frames: [{ node: null, branch: "root", index: 1 }] } });
+    });
+    await app.priority.addToList({ kind: "task", id: t.id });
+    await app.tasks.create({ title: "older", folderId: home });
+
+    const copy = (await app.folders.copyTask(t.id, home))!;
+    expect(copy.id).not.toBe(t.id);
+    const tree = await app.tree();
+    expect(tree.tasks(home).map((x) => x.title)).toEqual(["Write report", "older"]);
+    expect(tree.tasks(work).map((x) => x.id)).toEqual([t.id]); // the original stays
+    const stored = (await app.store.listTasks()).find((x) => x.id === copy.id)!;
+    expect(stored).toMatchObject({ title: "Write report", description: "Q4 numbers", dueDate: "2026-12-10", mode: "async", flow, folderId: home, folderTop: true });
+    expect(stored.notes?.map((n) => n.text)).toEqual(["started"]);
+    expect(stored.follow ?? null).toBeNull();
+    expect(stored.reasonLogId ?? null).toBeNull();
+    expect((await app.store.listPlacements()).map((p) => p.taskId)).toEqual([t.id]);
+
+    // Independent: editing the copy leaves the original alone.
+    await app.tasks.setDescription(copy.id, "changed");
+    expect((await app.store.listTasks()).find((x) => x.id === t.id)!.description).toBe("Q4 numbers");
+
+    // Its own folder is fine (lands next to the original); a deleted task cannot be copied.
+    await app.folders.copyTask(t.id, work);
+    expect((await app.tree()).tasks(work).map((x) => x.title)).toEqual(["Write report", "Write report"]);
+    await app.tasks.remove(t.id);
+    expect(await app.folders.copyTask(t.id, home)).toBeNull();
+  });
+
   it("new folders and tasks go to the very TOP of their folder, above older folders; not on the priority list", async () => {
     const app = setup();
     const work = await app.folders.create("Work");
