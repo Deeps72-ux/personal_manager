@@ -20,6 +20,9 @@ const EnvSchema = z.object({
   OLLAMA_URL: z.string().url().default("http://127.0.0.1:11434"),
   OLLAMA_MODEL: z.string().min(1).default("qwen2.5vl:3b"),
   OLLAMA_TIMEOUT_MS: z.coerce.number().int().min(1000).default(5 * 60 * 1000),
+  // Settings the server portal can change live (the deploy scripts' settings.env).
+  SETTINGS_FILE: z.string().optional(),
+  BACKUP_KEEP: z.coerce.number().int().min(1).default(30),
 });
 
 export interface Config {
@@ -40,6 +43,9 @@ export interface Config {
   /** The APP CONFIG file (thresholds sent to every device), and the shipped defaults it starts from. */
   appConfigPath: string;
   appConfigDefaultsPath: string;
+  /** settings.env: sign-up, photo model and backups to keep, re-read live (null: memory only). */
+  settingsFile: string | null;
+  backupKeep: number;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -62,5 +68,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     appConfigPath: resolve(e.DATA_DIR, "app-config.json"),
     // Next to this file in development, next to server.mjs in a release (same trick as migrations).
     appConfigDefaultsPath: join(import.meta.dirname, "app-config.default.json"),
+    settingsFile: e.SETTINGS_FILE ? resolve(e.SETTINGS_FILE) : null,
+    backupKeep: e.BACKUP_KEEP,
   };
 }

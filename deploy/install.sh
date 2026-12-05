@@ -51,6 +51,7 @@ PM_ALLOW_SIGNUP=$PM_ALLOW_SIGNUP
 PM_BACKUP_KEEP=$PM_BACKUP_KEEP
 PM_BACKUP_MIRROR_DIR="$PM_BACKUP_MIRROR_DIR"
 PM_BACKUP_HOUR=$PM_BACKUP_HOUR
+PM_OLLAMA_MODEL="$PM_OLLAMA_MODEL"
 EOF
 
 # 4. launchd agents: the server (always on) and the daily backup.
@@ -74,6 +75,10 @@ cat >"$SERVER_PLIST" <<EOF
     <key>DATA_DIR</key><string>$(E "$DATA_DIR")</string>
     <key>WEB_DIR</key><string>$(E "$APP_DIR/web")</string>
     <key>ALLOW_SIGNUP</key><string>$PM_ALLOW_SIGNUP</string>
+    <key>SETTINGS_FILE</key><string>$(E "$SETTINGS")</string>
+    <key>BACKUP_DIR</key><string>$(E "$BACKUP_DIR")</string>
+    <key>BACKUP_KEEP</key><string>$PM_BACKUP_KEEP</string>
+    <key>BACKUP_MIRROR_DIR</key><string>$(E "$PM_BACKUP_MIRROR_DIR")</string>
     <key>NODE_ENV</key><string>production</string>
     <key>ACCESS_LOG</key><string>true</string>
   </dict>
@@ -103,6 +108,7 @@ cat >"$BACKUP_PLIST" <<EOF
     <key>BACKUP_DIR</key><string>$(E "$BACKUP_DIR")</string>
     <key>BACKUP_KEEP</key><string>$PM_BACKUP_KEEP</string>
     <key>BACKUP_MIRROR_DIR</key><string>$(E "$PM_BACKUP_MIRROR_DIR")</string>
+    <key>SETTINGS_FILE</key><string>$(E "$SETTINGS")</string>
   </dict>
   <!-- Daily; if the Mac was asleep at that time, launchd runs it on wake. -->
   <key>StartCalendarInterval</key>

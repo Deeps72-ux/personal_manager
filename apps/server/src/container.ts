@@ -15,6 +15,7 @@ import { PushChanges } from "./application/sync/push-changes.ts";
 import { Argon2PasswordHasher } from "./adapters/crypto/argon2-password-hasher.ts";
 import { RandomTokenService, SystemClock, UuidV7Generator } from "./adapters/crypto/system.ts";
 import { AppConfigFile } from "./adapters/config/app-config-file.ts";
+import { ServerSettings } from "./adapters/config/server-settings.ts";
 import { createHttpApp } from "./adapters/http/app.ts";
 import { OllamaPhotoReader } from "./adapters/ollama/ollama-photo-reader.ts";
 import { ReadPhoto } from "./application/photos/read-photo.ts";
@@ -43,17 +44,23 @@ export function buildContainer(config: Config, overrides: Overrides = {}) {
   const hub = new ChangeHub();
   const policy = { ttlMs: config.sessionTtlDays * DAY_MS };
   const devices = new DeviceTracker({ uow, tokens, clock });
+  // Sign-up, photo model and backups to keep: changeable while running (server portal).
+  const settings = new ServerSettings({
+    path: config.settingsFile,
+    startup: { allowSignUp: config.allowSignUp, ollamaModel: config.ollama.model, backupKeep: config.backupKeep },
+  });
+  const ollama = { url: config.ollama.url, timeoutMs: config.ollama.timeoutMs, get model() { return settings.get().ollamaModel; } };
   const appConfig = overrides.appConfig ?? new AppConfigFile({ path: config.appConfigPath, defaultsPath: config.appConfigDefaultsPath });
 
   const useCases = {
-    signUp: new SignUp({ uow, hasher, ids, tokens, clock, policy, allowSignUp: config.allowSignUp }),
+    signUp: new SignUp({ uow, hasher, ids, tokens, clock, policy, allowSignUp: () => settings.get().allowSignUp }),
     signIn: new SignIn({ uow, hasher, tokens, clock, policy }),
     signOut: new SignOut({ uow, tokens }),
     authenticate: new Authenticate({ uow, tokens, clock, policy }),
     push: new PushChanges({ uow, clock, notifier: hub, handlers: changeHandlers }),
     pull: new PullChanges({ uow, pageSize: config.pullPageSize }),
     cleanup: new Cleanup({ uow, clock, changeLogRetentionDays: config.changeLogRetentionDays }),
-    readPhoto: new ReadPhoto({ reader: overrides.photoReader ?? new OllamaPhotoReader(config.ollama) }),
+    readPhoto: new ReadPhoto({ reader: overrides.photoReader ?? new OllamaPhotoReader(ollama) }),
   };
 
   const app = createHttpApp({
@@ -69,7 +76,7 @@ export function buildContainer(config: Config, overrides: Overrides = {}) {
     accessLog: config.accessLog,
   });
 
-  return { app, db, hub, uow, useCases, appConfig, devices, tokens, clock, close: () => db.close() };
+  return { app, db, hub, uow, useCases, appConfig, devices, settings, tokens, clock, close: () => db.close() };
 }
 
 export type Container = ReturnType<typeof buildContainer>;

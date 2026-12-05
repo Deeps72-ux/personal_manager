@@ -9,16 +9,26 @@
  *   - Optionally mirrors each backup to BACKUP_MIRROR_DIR (e.g. a folder in
  *     iCloud Drive or an external disk) so a dead Mac disk loses nothing.
  *
- * Env: DATA_DIR (required), BACKUP_DIR (required), BACKUP_KEEP, BACKUP_MIRROR_DIR
+ * Env: DATA_DIR (required), BACKUP_DIR (required), BACKUP_KEEP, BACKUP_MIRROR_DIR,
+ * SETTINGS_FILE (settings.env: its PM_BACKUP_KEEP, set from the server portal, wins over BACKUP_KEEP)
  * No dependencies: only Node built-ins.
  */
-import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 const DATA_DIR = process.env.DATA_DIR;
 const BACKUP_DIR = process.env.BACKUP_DIR;
-const KEEP = Number(process.env.BACKUP_KEEP ?? 30);
+/** How many to keep: settings.env (changed live from the portal), else BACKUP_KEEP, else 30. */
+function keepCount() {
+  const file = process.env.SETTINGS_FILE;
+  if (file && existsSync(file)) {
+    const m = /^\s*PM_BACKUP_KEEP=["']?(\d+)["']?\s*$/m.exec(readFileSync(file, "utf8"));
+    if (m && Number(m[1]) >= 1) return Number(m[1]);
+  }
+  return Number(process.env.BACKUP_KEEP ?? 30);
+}
+const KEEP = keepCount();
 const MIRROR = process.env.BACKUP_MIRROR_DIR || null;
 
 if (!DATA_DIR || !BACKUP_DIR) {

@@ -11,7 +11,8 @@ interface SignUpDeps {
   tokens: TokenService;
   clock: Clock;
   policy: SessionPolicy;
-  allowSignUp: boolean;
+  /** Asked at each sign-up: the setting can change while the server runs (server portal). */
+  allowSignUp: () => boolean;
 }
 
 export class SignUp {
@@ -23,7 +24,7 @@ export class SignUp {
 
   /** `credentials` must already be validated/normalized (CredentialsSchema). */
   async execute(credentials: Credentials): Promise<AuthResponse> {
-    if (!this.deps.allowSignUp) throw new SignUpDisabledError();
+    if (!this.deps.allowSignUp()) throw new SignUpDisabledError();
 
     // Hash OUTSIDE the transaction: it is slow and needs no DB.
     const passwordHash = await this.deps.hasher.hash(credentials.password);

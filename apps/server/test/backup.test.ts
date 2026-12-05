@@ -3,7 +3,7 @@
  * database file.
  */
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readdirSync } from "node:fs";
+import { mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -48,6 +48,18 @@ describe("backup.mjs", () => {
     const copy = new DatabaseSync(join(backups, files[1]!), { readOnly: true });
     expect(copy.prepare("SELECT title FROM tasks ORDER BY id").all()).toEqual([{ title: "Gym" }, { title: "Read" }]);
     copy.close();
+    db.close();
+  });
+
+  it("keeps as many as settings.env says (changed live from the portal), over BACKUP_KEEP", () => {
+    const { root, data, db } = seeded();
+    const backups = join(root, "backups");
+    const settings = join(root, "settings.env");
+    writeFileSync(settings, "PM_PORT=7810\nPM_BACKUP_KEEP=1\n");
+    const env = { DATA_DIR: data, BACKUP_DIR: backups, BACKUP_KEEP: "5", SETTINGS_FILE: settings };
+    run({ ...env, BACKUP_NOW: "2026-11-01T03:00:00Z" });
+    run({ ...env, BACKUP_NOW: "2026-11-02T03:00:00Z" });
+    expect(readdirSync(backups)).toEqual(["personal-manager-20261102-030000.db"]);
     db.close();
   });
 

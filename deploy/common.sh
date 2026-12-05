@@ -24,6 +24,7 @@ PM_ALLOW_SIGNUP=true
 PM_BACKUP_KEEP=30
 PM_BACKUP_MIRROR_DIR=""
 PM_BACKUP_HOUR=3
+PM_OLLAMA_MODEL="" # empty: the server's built-in default model
 # shellcheck disable=SC1090
 [[ -f "$SETTINGS" ]] && source "$SETTINGS"
 
