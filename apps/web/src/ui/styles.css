@@ -2759,3 +2759,28 @@ textarea {
     padding-left: 0;
   }
 }
+
+/* ── TIMER timeline: zoom (stretch) and shift buttons ── */
+.splitbar-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  margin-bottom: 0.4rem;
+}
+.splitbar-controls .icon {
+  min-width: 2.2rem;
+  min-height: 2.2rem;
+  font-size: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+.splitbar-controls .icon:disabled {
+  opacity: 0.35;
+}
+.splitbar-width {
+  min-width: 6.5rem;
+  text-align: center;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}

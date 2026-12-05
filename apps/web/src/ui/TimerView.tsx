@@ -203,6 +203,7 @@ export function TimerView() {
             {split && (
               <SplitBar
                 label="The time since the last check"
+                controls
                 segs={split.segs}
                 selected={split.sel}
                 onSelect={(sel) => {

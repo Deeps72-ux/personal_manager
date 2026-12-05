@@ -42,6 +42,28 @@ export function clampView(v: TimeWindow, span: TimeWindow): TimeWindow {
 
 const STEPS_MIN = [1, 2, 5, 10, 15, 30, 60, 120, 180, 240, 360, 720];
 
+/** What the zoom / shift buttons do. */
+export type ViewStep = "zoomIn" | "zoomOut" | "left" | "right";
+
+/**
+ * The view after one press of a timeline button: zoom in / out by 2 around
+ * its middle, or shift it by a quarter of its width. Kept inside `span`.
+ */
+export function stepView(v: TimeWindow, span: TimeWindow, step: ViewStep): TimeWindow {
+  const w = v.end - v.start;
+  const mid = (v.start + v.end) / 2;
+  switch (step) {
+    case "zoomIn":
+      return clampView({ start: mid - w / 4, end: mid + w / 4 }, span);
+    case "zoomOut":
+      return clampView({ start: mid - w, end: mid + w }, span);
+    case "left":
+      return clampView({ start: v.start - w / 4, end: v.end - w / 4 }, span);
+    case "right":
+      return clampView({ start: v.start + w / 4, end: v.end + w / 4 }, span);
+  }
+}
+
 /** Clock ticks for the view: finer as it zooms in (at least `gapPx` apart), on round local times. */
 export function tickTimes(view: TimeWindow, px: number, gapPx = 56): number[] {
   const w = Math.max(1, view.end - view.start);
@@ -95,6 +117,7 @@ export function SplitBar({
   label,
   hueOf,
   input,
+  controls = false,
 }: {
   segs: readonly Segment[];
   /** The picked piece, -1 for none. */
@@ -106,6 +129,8 @@ export function SplitBar({
   /** Colour of a piece: a hue, or null for neutral. Unlogged pieces are red. */
   hueOf: (s: Segment) => number | null;
   input: PieceInput;
+  /** Show zoom (− +) and shift (◀ ▶) buttons above the bar. */
+  controls?: boolean;
 }) {
   const span: TimeWindow = { start: segs[0]?.start ?? 0, end: segs.at(-1)?.end ?? 1 };
   const [view, setViewState] = useState<TimeWindow>(span);
@@ -379,8 +404,31 @@ export function SplitBar({
   const dragged = drag ? segs[drag.i] : undefined;
   const draggedNext = drag ? segs[drag.i + 1] : undefined;
 
+  const press = (step: ViewStep) => setView(stepView(view, span, step));
+  const fullW = span.end - span.start;
+  const canZoomIn = vw > Math.min(MIN_VIEW_MS, fullW) + 1;
+
   return (
     <div className="splitbar" role="group" aria-label={label}>
+      {controls && (
+        <div className="splitbar-controls" role="group" aria-label="Timeline view">
+          <button type="button" className="icon" aria-label="Shift earlier" title="Shift earlier" disabled={view.start <= span.start} onClick={() => press("left")}>
+            ◀
+          </button>
+          <button type="button" className="icon" aria-label="Zoom out" title="Zoom out (stretch less)" disabled={!zoomed} onClick={() => press("zoomOut")}>
+            −
+          </button>
+          <span className="splitbar-width muted" aria-live="polite">
+            {formatSeconds(Math.round(vw / 1000))} shown
+          </span>
+          <button type="button" className="icon" aria-label="Zoom in" title="Zoom in (stretch)" disabled={!canZoomIn} onClick={() => press("zoomIn")}>
+            +
+          </button>
+          <button type="button" className="icon" aria-label="Shift later" title="Shift later" disabled={view.end >= span.end} onClick={() => press("right")}>
+            ▶
+          </button>
+        </div>
+      )}
       <div className="splitbar-cuts" aria-hidden="true">
         {cutLabels.map((c) => (
           <span key={c.i} className={`split-cut-time row${c.row}`} style={{ left: `${pct(c.t)}%` }}>
