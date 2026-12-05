@@ -2784,3 +2784,126 @@ textarea {
   font-size: 0.8rem;
   font-variant-numeric: tabular-nums;
 }
+
+/* ── SYNC / ASYNC button and reminder button on task cards ── */
+.taskcard-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.35rem;
+}
+.mode-toggle-wrap {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+.mode-toggle {
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  padding: 0.3rem 0.6rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.mode-toggle.async {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--surface);
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.25);
+}
+.mode-toggle:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+.mode-error {
+  font-size: 0.75rem;
+}
+
+/* ── PRIORITY as ROWS: one row = one rank; async cards in a row wrap, never hidden ── */
+.prows {
+  list-style: none;
+  margin: 0;
+  padding: 0.3rem 0;
+  display: grid;
+  gap: 0.25rem;
+}
+.prow {
+  position: relative;
+  display: grid;
+  grid-template-columns: 2.6rem minmax(0, 1fr);
+  align-items: start;
+  gap: 0.5rem;
+  padding: 0.45rem 0.25rem;
+  border-radius: var(--radius);
+  border-bottom: 1px solid var(--border);
+}
+.prow:last-child {
+  border-bottom: none;
+}
+.prow.shared {
+  background: var(--primary-soft);
+}
+.prow-rank {
+  font-weight: 800;
+  font-size: 0.95rem;
+  color: var(--muted);
+  text-align: right;
+  padding-top: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+.prow-cards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  min-width: 0;
+}
+.prow-card {
+  flex: 1 1 15rem;
+  min-width: 0;
+  max-width: 100%;
+}
+.prow:not(.shared) .prow-card {
+  flex-basis: 100%;
+}
+.prow-card .taskcard {
+  height: 100%;
+}
+.prow.drop-join {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+  background: var(--primary-soft);
+}
+.prow.drop-before::before,
+.prow.drop-after::after {
+  content: "";
+  position: absolute;
+  left: 0.5rem;
+  right: 0.5rem;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--primary);
+  z-index: 2;
+}
+.prow.drop-before::before {
+  top: -3px;
+}
+.prow.drop-after::after {
+  bottom: -3px;
+}
+@media (max-width: 480px) {
+  .prow {
+    grid-template-columns: 2rem minmax(0, 1fr);
+    gap: 0.35rem;
+  }
+  .prow-card {
+    flex-basis: 100%;
+  }
+}

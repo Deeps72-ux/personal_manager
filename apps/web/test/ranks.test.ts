@@ -1,15 +1,15 @@
 /**
- * PRIORITY list items and ranks: task cards and FOLDER blocks added from the
- * TASKS tab, ranks typed on them (ties allowed), erased by drags, adding,
- * removing and the queue; scored by step among the ranks in use, a task
- * inside a folder block taking the block's rank.
+ * PRIORITY list items and ranks: task cards added from the TASKS tab, one
+ * rank per ROW (async cards can share a row; sync cards never do); folder
+ * blocks and typed ranks from older versions still read; scored by step
+ * among the ranks in use, a task inside a folder block taking its rank.
  */
 import { describe, expect, it } from "vitest";
 import { rankDeviation, topTitles, type Folder, type Placement, type Task } from "@pm/shared";
 import { MemoryStore } from "../src/adapters/memory-store.ts";
 import { FolderActions, PriorityActions, TaskActions } from "../src/core/actions.ts";
 import { activityFolders } from "../src/core/folders.ts";
-import { pickOrder, rankedList, splitPriority } from "../src/core/views.ts";
+import { pickOrder, rankedList, rowDrop, rowsOf, splitPriority } from "../src/core/views.ts";
 
 const task = (id: string, folderId: string | null = null): Task => ({
   id,
@@ -103,39 +103,70 @@ function setup() {
 }
 
 describe("rank actions", () => {
-  it("typing a rank: 1 up to the number of items; clear goes back to the position", async () => {
+  /** A task made async (as with its SYNC / ASYNC button). */
+  const makeAsync = async (app: ReturnType<typeof setup>, title: string) => app.priority.setMode(await app.id(title), "async");
+
+  it("ranks are rows: async cards can share one (joinRow); sync cards always have their own", async () => {
     const app = setup();
     for (const t of ["D", "C", "B", "A"]) await app.add(t);
-    await app.priority.setRank(await app.id("D"), 1);
-    await app.priority.setRank(await app.id("C"), 1);
+    expect(await app.shown()).toBe("A1 B2 C3 D4");
+    await expect(app.priority.joinRow(await app.id("D"), await app.id("A"))).rejects.toThrow("Only async tasks");
+    await makeAsync(app, "A");
+    await makeAsync(app, "C");
+    await makeAsync(app, "D");
+    await app.priority.joinRow(await app.id("C"), await app.id("A"));
+    expect(await app.shown()).toBe("A1 C1 B2 D3");
+    await app.priority.joinRow(await app.id("D"), await app.id("C"));
     expect(await app.shown()).toBe("A1 C1 D1 B2");
-    await expect(app.priority.setRank(await app.id("A"), 5)).rejects.toThrow("from 1 to 4");
-    await expect(app.priority.setRank(await app.id("A"), 0)).rejects.toThrow("from 1 to 4");
-    await app.priority.setRank(await app.id("C"), null);
-    expect(await app.shown()).toBe("A1 D1 B2 C3");
+    // A sync task can't join, and a row with a sync task can't be joined.
+    await expect(app.priority.joinRow(await app.id("B"), await app.id("A"))).rejects.toThrow("Only async tasks");
+    await expect(app.priority.joinRow(await app.id("A"), await app.id("B"))).rejects.toThrow("only async tasks can share");
+    // Made sync, a card leaves its row: a row of its own right below it.
+    await app.priority.setMode(await app.id("C"), "sync");
+    expect(await app.shown()).toBe("A1 D1 C2 B3");
+    // Dragged between rows: a row of its own there.
+    await app.priority.move(await app.id("D"), 3);
+    expect(await app.shown()).toBe("A1 C2 B3 D4");
+    expect(await app.ops()).not.toContain("setTaskRank");
   });
 
-  it("a drag, the queue, a returning task, adding and removing each erase typed ranks; positions become what was shown", async () => {
+  it("typed ranks from an older version still show; the next change to the list erases them", async () => {
     const app = setup();
     for (const t of ["D", "C", "B", "A"]) await app.add(t);
-    await app.priority.setRank(await app.id("D"), 1); // A1 D1 B2 C3
+    await app.store.write(async (tx) => {
+      const p = (await tx.getPlacement(await app.id("D")))!;
+      await tx.putPlacement({ ...p, userRank: 1 });
+    });
+    expect(await app.shown()).toBe("A1 D1 B2 C3");
     await app.priority.move(await app.id("C"), 0);
-    expect(await app.shown()).toBe("C1 A2 D3 B4");
     expect(await app.ops()).toContain("clearTaskRanks");
+    // What was shown stays in order; the sync tie is split (sync tasks never share a rank).
+    expect(await app.shown()).toBe("C1 A2 D3 B4");
+  });
 
-    await app.priority.setRank(await app.id("B"), 1); // C1 B1 A2 D3
+  it("the queue: a queued task turns async and waits; out of the queue it is the top row, alone, still async", async () => {
+    const app = setup();
+    for (const t of ["C", "B", "A"]) await app.add(t);
+    await makeAsync(app, "B");
+    await makeAsync(app, "C");
+    await app.priority.joinRow(await app.id("C"), await app.id("B"));
+    expect(await app.shown()).toBe("A1 B2 C2");
     await app.priority.enqueue(await app.id("A"));
-    expect(await app.shown()).toBe("C1 B2 D3");
-    await app.priority.setRank(await app.id("D"), 1);
-    await app.priority.dequeue(await app.id("A"));
-    expect(await app.shown()).toBe("A1 C2 D3 B4");
-    await app.priority.setRank(await app.id("B"), 1);
+    expect(await app.shown()).toBe("B1 C1");
+    const a = (await app.store.listTasks()).find((t) => t.title === "A")!;
+    expect(a.mode).toBe("async");
+    await expect(app.priority.setMode(a.id, "sync")).rejects.toThrow("waiting queue");
+    await app.priority.enqueue(await app.id("B"));
+    await app.priority.dequeue(a.id);
+    expect(await app.shown()).toBe("A1 C2");
+    await app.priority.dequeue(await app.id("B"));
+    expect(await app.shown()).toBe("B1 A2 C3"); // the top row, alone (never back into its old row)
+    expect((await app.store.listTasks()).find((t) => t.title === "B")!.mode).toBe("async");
+    await app.priority.setMode(a.id, "sync"); // out of the queue: unlocked
     await app.add("E");
-    expect(await app.shown()).toBe("E1 A2 B3 C4 D5");
-    await app.priority.setRank(await app.id("D"), 1);
-    await app.priority.remove({ kind: "task", id: await app.id("A") });
-    expect(await app.shown()).toBe("E1 D2 B3 C4");
-    // Removed from the list, it is still a task.
+    expect(await app.shown()).toBe("E1 B2 A3 C4");
+    await app.priority.remove({ kind: "task", id: a.id });
+    expect(await app.shown()).toBe("E1 B2 C3");
     expect((await app.store.listTasks()).some((t) => t.title === "A")).toBe(true);
   });
 
@@ -153,49 +184,57 @@ describe("rank actions", () => {
     expect(await app.shown()).toBe("B1 A2");
   });
 
-  it("adding a folder: one block on top that takes in what was on the list from inside it; inner items are refused", async () => {
+  it("adding a folder: one row of its async tasks on top, then each sync task in its own row; queued tasks keep waiting", async () => {
     const app = setup();
     const work = await app.folders.create("Work");
     const deep = await app.folders.create("Deep", work);
     await app.add("X");
-    await app.add("W1", work);
-    await app.add("W2", deep);
-    const queued = await app.add("W3", work);
+    const s1 = await app.raw.create({ title: "S1", folderId: work });
+    const a1 = await app.raw.create({ title: "A1", folderId: work });
+    const a2 = await app.raw.create({ title: "A2", folderId: deep });
+    const s2 = await app.add("S2", deep); // on the list already: it moves up with the folder
+    const queued = await app.add("Q", work);
     await app.priority.enqueue(queued.id);
-    expect(await app.shown()).toBe("W21 W12 X3");
-    expect(await app.priority.addToList({ kind: "folder", id: deep })).toEqual({ ok: true });
-    expect(await app.shown()).toBe("Deep1 W12 X3");
+    await app.priority.setMode(a1.id, "async");
+    await app.priority.setMode(a2.id, "async");
+    expect(await app.shown()).toBe("S21 X2");
 
     expect(await app.priority.addToList({ kind: "folder", id: work })).toEqual({ ok: true });
-    expect(await app.shown()).toBe("Work1 X2");
-    const folders = await app.store.listFolders();
-    expect(folders.find((f) => f.id === deep)!.listRank ?? null).toBeNull();
-    // Taken in: off the list, not queued; a queued task keeps waiting.
-    expect((await app.store.listPlacements()).map((p) => p.taskId).sort()).toEqual([await app.id("X"), queued.id].sort());
+    // TASKS tab order: newest first in a folder (A1, S1), then the sub-folder Deep (S2, A2).
+    expect(await app.shown()).toBe("A11 A21 S12 S23 X4");
+    // The folder is not a block: its rows are ordinary rows.
+    expect((await app.store.listFolders()).every((f) => !f.listRank)).toBe(true);
+    expect((await app.store.listPlacements()).find((p) => p.taskId === queued.id)!.queuedAt).not.toBeNull();
+    // Tasks added to the folder later don't come.
+    await app.raw.create({ title: "Later", folderId: work });
+    expect(await app.shown()).toBe("A11 A21 S12 S23 X4");
+    // Its rows are ordinary rows: each card moves on its own.
+    await app.priority.move(s1.id, 4);
+    expect(await app.shown()).toBe("A11 A21 S22 X3 S14");
+    void s2;
+    // A folder with no tasks (or only queued ones) adds nothing, with a reason.
+    const empty = await app.folders.create("Empty");
+    expect(await app.priority.addToList({ kind: "folder", id: empty })).toEqual({ ok: false, error: '"Empty" has no tasks' });
+  });
 
-    expect(await app.priority.addToList({ kind: "folder", id: work })).toEqual({ ok: false, error: "Already on the list" });
-    expect(await app.priority.addToList({ kind: "folder", id: deep })).toEqual({ ok: false, error: 'Already on the list: inside "Work"' });
-    expect(await app.priority.addToList({ kind: "task", id: await app.id("W2") })).toEqual({
-      ok: false,
-      error: 'Already on the list: inside "Work"',
+  it("a folder block from an older version still shows as one rank; adding the folder again replaces it with its tasks", async () => {
+    const app = setup();
+    const work = await app.folders.create("Work");
+    await app.raw.create({ title: "W1", folderId: work });
+    await app.add("X");
+    await app.store.write(async (tx) => {
+      const f = (await tx.getFolder(work))!;
+      await tx.putFolder({ ...f, listRank: "z0" });
     });
-
-    // Typed rank, drag, remove: like any card.
-    await app.priority.setRank(work, 2);
-    expect(await app.shown()).toBe("Work2 X2");
-    await app.priority.move(work, 1);
     expect(await app.shown()).toBe("X1 Work2");
-    await app.priority.remove({ kind: "folder", id: work });
-    expect(await app.shown()).toBe("X1");
-    // Now its tasks can go on the list one by one.
-    expect(await app.priority.addToList({ kind: "task", id: await app.id("W2") })).toEqual({ ok: true });
+    expect(await app.priority.addToList({ kind: "task", id: await app.id("W1") })).toEqual({ ok: false, error: 'Already on the list: inside "Work"' });
+    expect(await app.priority.addToList({ kind: "folder", id: work })).toEqual({ ok: true });
+    expect(await app.shown()).toBe("W11 X2");
   });
 
   it("empty: the list shown is cleared; the queue keeps waiting; ✓ still needed", async () => {
     const app = setup();
-    const work = await app.folders.create("Work");
     for (const t of ["C", "B", "A"]) await app.add(t);
-    await app.priority.addToList({ kind: "folder", id: work });
     await app.priority.enqueue(await app.id("C"));
     await app.priority.confirm(1000);
     await app.priority.empty();
@@ -205,19 +244,39 @@ describe("rank actions", () => {
     expect(await app.priority.confirm(2000)).toBe(false); // an empty list can't be confirmed
   });
 
-  it("confirm snapshots ranks and what each item is; a rank edit makes it confirmable again", async () => {
+  it("confirm snapshots each row's rank (async cards in a row tie); joining a row makes it confirmable again", async () => {
     const app = setup();
-    const work = await app.folders.create("Work");
     for (const t of ["C", "B", "A"]) await app.add(t);
-    await app.priority.addToList({ kind: "folder", id: work });
     expect(await app.priority.confirm(1000)).toBe(true);
     expect(await app.priority.confirm(2000)).toBe(false);
-    await app.priority.setRank(await app.id("C"), 1);
+    await makeAsync(app, "A");
+    await makeAsync(app, "C");
+    await app.priority.joinRow(await app.id("C"), await app.id("A"));
     expect(await app.priority.confirm(3000)).toBe(true);
     const last = (await app.store.listHistory()).at(-1)!;
-    expect(last.titles).toEqual(["Work", "C", "A", "B"]);
-    expect(last.ranks).toEqual([1, 1, 2, 3]);
-    expect(last.folderIds).toEqual([work, null, null, null]);
-    expect(last.taskIds).toEqual([null, await app.id("C"), await app.id("A"), await app.id("B")]);
+    expect(last.titles).toEqual(["A", "C", "B"]);
+    expect(last.ranks).toEqual([1, 1, 2]);
+    expect(last.taskIds).toEqual([await app.id("A"), await app.id("C"), await app.id("B")]);
+  });
+});
+
+describe("rowDrop: where a dragged card lands on a row", () => {
+  const tasks = [task("A"), task("B"), { ...task("C"), mode: "async" as const }, { ...task("D"), mode: "async" as const }, { ...task("E"), mode: "async" as const }];
+  const placements = [place("A", "a0"), { ...place("C", "a1"), rowId: "0190e1c4-0000-7000-8000-000000000001" }, { ...place("D", "a2"), rowId: "0190e1c4-0000-7000-8000-000000000001" }, place("B", "a3"), place("E", "a4")];
+  const cards = rankedList(tasks, placements, []);
+  const rows = rowsOf(cards);
+  const card = (id: string) => cards.find((c) => c.id === id)!;
+  it("rows: A | C D (async, one rank) | B | E", () => {
+    expect(rows.map((r) => r.map((c) => `${c.id}${c.rank}`).join(" "))).toEqual(["A1", "C2 D2", "B3", "E4"]);
+  });
+  it("an async card joins a row of async cards in its middle; above or below its edges", () => {
+    expect(rowDrop(rows, card("E"), 1, 0.5)).toEqual({ row: 1, zone: "join" });
+    expect(rowDrop(rows, card("E"), 1, 0.1)).toEqual({ row: 1, zone: "before" });
+    expect(rowDrop(rows, card("E"), 1, 0.9)).toEqual({ row: 1, zone: "after" });
+  });
+  it("a sync card never joins; nothing joins a sync row; a card alone over its own row goes nowhere", () => {
+    expect(rowDrop(rows, card("B"), 1, 0.5)).toEqual({ row: 1, zone: "after" });
+    expect(rowDrop(rows, card("E"), 0, 0.4)).toEqual({ row: 0, zone: "before" });
+    expect(rowDrop(rows, card("E"), 3, 0.5)).toBeNull();
   });
 });

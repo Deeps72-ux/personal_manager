@@ -109,7 +109,7 @@ describe("PWA UI", () => {
     expect(await screen.findByRole("alert")).toHaveProperty("textContent", "username must be at least 3 characters");
   });
 
-  it("TASKS → PRIORITY: Add to list now puts a task or a folder on top (once); ✕ and Empty list take them off", async () => {
+  it("TASKS → PRIORITY: Add to list now puts a task, or a folder's tasks, on top (once); ✕ and Empty list take them off", async () => {
     const { user, api, services } = renderApp();
     await signUp(user);
 
@@ -133,7 +133,7 @@ describe("PWA UI", () => {
     await user.click(screen.getByRole("button", { name: "Add second to the priority list now" }));
     await screen.findByText("Already on the list");
 
-    // A folder: one block on top; what is inside it can't be added on its own.
+    // A folder: its tasks go on top (here one sync task: a row of its own); no folder block.
     await user.click(screen.getByRole("button", { name: /New folder/ }));
     await user.type(screen.getByLabelText("New folder name"), "Work{Enter}");
     const work = (await services.store.listFolders())[0]!;
@@ -141,16 +141,15 @@ describe("PWA UI", () => {
     await user.click(await screen.findByRole("button", { name: "Add Work to the priority list now" }));
     await user.click(screen.getByRole("button", { name: "Open Work, 1 task" }));
     await user.click(await screen.findByRole("button", { name: "Add first to the priority list now" }));
-    await screen.findByText('Already on the list: inside "Work"');
+    await screen.findByText("Already on the list");
 
     await user.click(nav().getByRole("button", { name: /Priority/ }));
-    await screen.findByLabelText("1. Folder Work");
+    await screen.findByLabelText("1. first");
     const labels = () => [...document.querySelectorAll(".stack-item")].map((li) => li.getAttribute("aria-label"));
-    expect(labels()).toEqual(["1. Folder Work", "2. second"]);
-    expect(screen.getByText(/1 task inside count as this rank/)).toBeTruthy();
+    expect(labels()).toEqual(["1. first", "2. second"]);
 
     await user.click(screen.getByRole("button", { name: "Remove second from the list" }));
-    await waitFor(() => expect(labels()).toEqual(["1. Folder Work"]));
+    await waitFor(() => expect(labels()).toEqual(["1. first"]));
     await user.click(screen.getByRole("button", { name: "Empty list" }));
     await user.click(within(screen.getByRole("group", { name: "Empty the list?" })).getByRole("button", { name: "Empty" }));
     await screen.findByText(/Your list is empty/);
@@ -170,10 +169,9 @@ describe("PWA UI", () => {
         "addTaskToList",
         "createFolder",
         "setTaskFolder",
+        "moveTask",
         "removeFromList",
-        "setFolderListRank",
         "removeFromList",
-        "setFolderListRank",
         "deleteTask",
       ]),
     );
@@ -360,25 +358,34 @@ describe("PWA UI", () => {
     await waitFor(() => expect(nested.querySelector(".folder-chip")?.textContent).toBe("Deeper"));
   });
 
-  it("PRIORITY: tap a card's # to type a rank; cards can share it; clear goes back to the position", async () => {
+  it("PRIORITY: rows, no typed ranks; the SYNC / ASYNC button; async cards share a row's rank", async () => {
     const { user, services } = renderApp();
     await signUp(user);
     for (const t of ["C", "B", "A"]) await listed(services, { title: t });
     await user.click(nav().getByRole("button", { name: /Priority/ }));
-    await user.click(await screen.findByRole("button", { name: "Rank 3 of C: change" }));
-    const dialog = within(screen.getByRole("dialog", { name: "Rank of C" }));
-    await user.type(dialog.getByLabelText("Rank"), "1");
-    await user.click(dialog.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     const badges = () => [...document.querySelectorAll(".stack-item")].map((li) => li.getAttribute("aria-label"));
-    await waitFor(() => expect(badges()).toEqual(["1. A", "1. C", "2. B"]));
-
-    await user.click(screen.getByRole("button", { name: "Rank 1 of C: change" }));
-    await user.type(screen.getByLabelText("Rank"), "{Backspace}9");
-    await user.click(screen.getByRole("button", { name: "Save" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("from 1 to 3");
-    await user.click(screen.getByRole("button", { name: "Clear" }));
     await waitFor(() => expect(badges()).toEqual(["1. A", "2. B", "3. C"]));
+    // Ranks can't be typed any more.
+    expect(screen.queryByRole("button", { name: /Rank \d+ of/ })).toBeNull();
+
+    // Every card starts sync; the button makes it async (pressed).
+    const toggle = (title: string) => screen.getByRole("button", { name: new RegExp(`^${title}: (sync|async)`) });
+    expect(toggle("A").getAttribute("aria-pressed")).toBe("false");
+    await user.click(toggle("A"));
+    await waitFor(() => expect(toggle("A").getAttribute("aria-pressed")).toBe("true"));
+    await user.click(toggle("C"));
+    await waitFor(() => expect(toggle("C").textContent).toBe("async"));
+
+    // Two async cards in one row share its rank (a drag does this; here the action behind it).
+    const id = async (title: string) => (await services.store.listTasks()).find((t) => t.title === title)!.id;
+    await services.priority.joinRow(await id("C"), await id("A"));
+    await waitFor(() => expect(badges()).toEqual(["1. A", "1. C", "2. B"]));
+    expect(document.querySelectorAll(".prow")).toHaveLength(2);
+    expect(document.querySelector(".prow.shared")?.querySelectorAll(".stack-item")).toHaveLength(2);
+
+    // Made sync again, a card leaves the row for one of its own, right below.
+    await user.click(toggle("C"));
+    await waitFor(() => expect(badges()).toEqual(["1. A", "2. C", "3. B"]));
   });
 
   it("PRIORITY: the schedule icon saves the list shown for a later time (no ✓); the screen goes back to the running list", async () => {

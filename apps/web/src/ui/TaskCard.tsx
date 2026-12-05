@@ -6,6 +6,7 @@ import { FolderChip } from "./folder-chip.tsx";
 import { useOpenFlow } from "./flow-opener.tsx";
 import { FlowIcon } from "./icons.tsx";
 import { cardLook } from "./colors.ts";
+import { ModeToggle } from "./mode-toggle.tsx";
 
 export { cardLook } from "./colors.ts";
 
@@ -21,6 +22,7 @@ export function TaskCard({
   className = "",
   tilt = true,
   openable = false,
+  mode,
 }: {
   task: Task;
   index?: number;
@@ -38,6 +40,8 @@ export function TaskCard({
   tilt?: boolean;
   /** Double-click / double-tap opens the task's flowchart. */
   openable?: boolean;
+  /** Show the sync / async button (`queued`: it waits in the queue, so it is locked async). */
+  mode?: { queued: boolean };
 }) {
   const look = cardLook(task.id);
   const openFlow = useOpenFlow(task.id, openable);
@@ -76,6 +80,11 @@ export function TaskCard({
         <FolderChip name={folder} />
         {task.description && <p className="desc">{task.description}</p>}
         {task.dueDate && <span className="due">Due {formatDayLong(task.dueDate)}</span>}
+        {mode && (
+          <div className="taskcard-tags">
+            {mode && <ModeToggle task={task} queued={mode.queued} />}
+          </div>
+        )}
       </div>
       {actions && <div className="taskcard-actions">{actions}</div>}
     </article>

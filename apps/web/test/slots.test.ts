@@ -125,14 +125,16 @@ describe("slot actions", () => {
     expect((await app.store.listSlots())[0]!.restored).toBe(true);
   });
 
-  it("a folder block in a scheduled list comes back as one block, covering what is inside it then", async () => {
+  it("a folder block in a scheduled list (saved by an older version) comes back as one block, covering what is inside it then", async () => {
     const app = setup();
     const work = await app.folders.create("Work");
     await app.tasks.create({ title: "X" });
-    await app.priority.addToList({ kind: "folder", id: work });
     const now = Date.now();
-    await app.slots.save({ startMs: now + MIN, endMs: now + 5 * MIN, entries: planEntries(await app.visible()) }, now);
-    await app.priority.remove({ kind: "folder", id: work });
+    const entries = [
+      { taskId: null, title: "Work", rank: 1, folderId: work },
+      { taskId: await app.id("X"), title: "X", rank: 2, folderId: null },
+    ];
+    await app.slots.save({ startMs: now + MIN, endMs: now + 5 * MIN, entries }, now);
     await app.tasks.create({ title: "W1", folderId: work });
     expect(await app.shown()).toBe("W11 X2");
     await app.priority.applyDueSlots(now + 2 * MIN);

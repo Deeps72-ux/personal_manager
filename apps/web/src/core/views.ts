@@ -15,6 +15,7 @@ import {
   type PlanEntry,
   type Placement,
   type Task,
+  type TaskMode,
 } from "@pm/shared";
 import { buildFolderTree, type FolderTree } from "./folders.ts";
 
@@ -50,9 +51,15 @@ export interface ListItem {
   title: string;
   task: Task | null;
   folder: Folder | null;
-  /** A rank typed on it (null = its position). */
+  /** A rank typed on it by an older version (null = its row). */
   userRank: number | null;
+  /** The row it shares with other async cards (null = its own). */
+  rowId: string | null;
 }
+
+/** A task's mode: missing = sync. */
+export const modeOf = (task: Task | null | undefined): TaskMode => (task?.mode === "async" ? "async" : "sync");
+export const isAsyncTask = (task: Task | null | undefined): boolean => modeOf(task) === "async";
 
 /** The nearest folder on the list that `item` is inside (null = not covered). */
 export function coveringFolder(tree: FolderTree, item: { kind: "task"; task: Task } | { kind: "folder"; id: string }): Folder | null {
@@ -72,20 +79,21 @@ export function listItems(tasks: readonly Task[], visible: readonly Placement[],
   for (const p of visible) {
     const task = byId.get(p.taskId);
     if (!task || coveringFolder(tree, { kind: "task", task })) continue;
-    items.push({ kind: "task", id: task.id, key: p.rank, title: task.title, task, folder: null, userRank: p.userRank ?? null });
+    items.push({ kind: "task", id: task.id, key: p.rank, title: task.title, task, folder: null, userRank: p.userRank ?? null, rowId: p.rowId ?? null });
   }
   for (const f of folders) {
     if (!f.listRank || coveringFolder(tree, { kind: "folder", id: f.id })) continue;
-    items.push({ kind: "folder", id: f.id, key: f.listRank, title: f.name, task: null, folder: f, userRank: f.listUserRank ?? null });
+    items.push({ kind: "folder", id: f.id, key: f.listRank, title: f.name, task: null, folder: f, userRank: f.listUserRank ?? null, rowId: null });
   }
   return items.sort((a, b) => compareRanked({ id: a.id, rank: a.key }, { id: b.id, rank: b.key }));
 }
 
 /**
- * One item of the visible PRIORITY list with its rank: a rank typed on it
- * (`card`), else its position in the list order (`position`, 1 = first).
- * Ranks can tie. `position` never changes when ranks are typed: only drags,
- * adding, removing and the queue reorder the list (and erase typed ranks).
+ * One item of the visible PRIORITY list with its rank: its ROW in the list
+ * (`position`, 1 = first row), or a rank an older version let the user type
+ * on it (`card`; erased by the next change to the list). ASYNC cards next to
+ * each other with the same `rowId` are one row and share its rank; every
+ * SYNC card and every folder block is a row of its own.
  */
 export interface RankedCard extends ListItem {
   rank: number;
@@ -98,35 +106,54 @@ export function sortRanked(cards: readonly RankedCard[]): RankedCard[] {
   return [...cards].sort((a, b) => a.rank - b.rank || a.position - b.position);
 }
 
+/** True if `b` (right after `a` in list order) is in `a`'s row: two async task cards with the same row id. */
+const sameRow = (a: ListItem, b: ListItem): boolean =>
+  a.kind === "task" && b.kind === "task" && isAsyncTask(a.task) && isAsyncTask(b.task) && a.rowId !== null && a.rowId === b.rowId;
+
 /** The visible list (queued placements must be left out) as shown. */
 export function rankedList(tasks: readonly Task[], visible: readonly Placement[], folders: readonly Folder[]): RankedCard[] {
-  const cards = listItems(tasks, visible, folders).map(
-    (item, i): RankedCard =>
-      item.userRank !== null
-        ? { ...item, rank: item.userRank, position: i + 1, source: "card" }
-        : { ...item, rank: i + 1, position: i + 1, source: "position" },
-  );
+  const items = listItems(tasks, visible, folders);
+  let row = 0;
+  const cards = items.map((item, i): RankedCard => {
+    if (i === 0 || !sameRow(items[i - 1]!, item)) row++;
+    return item.userRank !== null
+      ? { ...item, rank: item.userRank, position: row, source: "card" }
+      : { ...item, rank: row, position: row, source: "position" };
+  });
   return sortRanked(cards);
 }
 
-/**
- * What a drop does to the list: `order` is the list after the drop, top
- * first; every item's rank is its new position (ranks typed on items are
- * erased by a drag).
- */
-export interface DropResult {
-  order: RankedCard[];
-  card: RankedCard;
+/** The list as shown, cut into ROWS: neighbours with the same rank (async cards sharing a row). */
+export function rowsOf<T extends { rank: number }>(cards: readonly T[]): T[][] {
+  const rows: T[][] = [];
+  for (const c of cards) {
+    const last = rows.at(-1);
+    if (last && last[0]!.rank === c.rank) last.push(c);
+    else rows.push([c]);
+  }
+  return rows;
 }
 
-export function dropCard(cards: readonly RankedCard[], from: number, to: number): DropResult | null {
-  const card = cards[from];
-  if (!card) return null;
-  const list = cards.filter((_, i) => i !== from);
-  const at = Math.max(0, Math.min(Math.trunc(to), list.length));
-  list.splice(at, 0, card);
-  const order = list.map((c, i): RankedCard => ({ ...c, rank: i + 1, position: i + 1, source: "position" }));
-  return { order, card: order[at]! };
+/** Where a dragged card lands on a row: as a row of its own before or after it, or IN it (async cards only). */
+export type RowDrop = { row: number; zone: "before" | "after" | "join" };
+
+/**
+ * The drop for a card dragged over row `row`, `frac` (0..1) of the way down
+ * it. Only an ASYNC task can join a row, and only a row of async tasks (not
+ * the card's own row alone). Otherwise the top half is before, the bottom half after.
+ */
+export function rowDrop(rows: readonly (readonly RankedCard[])[], dragged: RankedCard, row: number, frac: number): RowDrop | null {
+  const target = rows[row];
+  if (!target) return null;
+  const alone = target.length === 1 && target[0]!.id === dragged.id;
+  if (alone) return null;
+  const canJoin =
+    dragged.kind === "task" &&
+    isAsyncTask(dragged.task) &&
+    !target.some((c) => c.id === dragged.id) &&
+    target.every((c) => c.kind === "task" && isAsyncTask(c.task));
+  if (canJoin && frac >= 0.3 && frac <= 0.7) return { row, zone: "join" };
+  return { row, zone: frac < 0.5 ? "before" : "after" };
 }
 
 /** A list kept for later, from items as shown. */

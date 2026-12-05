@@ -15,6 +15,7 @@ import {
 import { LIMITS, type Folder, type Task } from "@pm/shared";
 import type { Slot } from "../core/actions.ts";
 import { buildFolderTree, type Entry, type FolderId, type FolderTree } from "../core/folders.ts";
+import { isQueued } from "../core/views.ts";
 import { FolderIcon, FolderPlusIcon, ListPlusIcon, MoveIcon, PencilIcon, XIcon } from "./icons.tsx";
 import { useLive, useServices } from "./services.tsx";
 import { TaskCard } from "./TaskCard.tsx";
@@ -64,6 +65,7 @@ export function TasksView() {
     [],
   );
   const tree = useMemo(() => (data ? buildFolderTree(data.folders, data.tasks, data.placements) : null), [data]);
+  const queuedIds = useMemo(() => new Set((data?.placements ?? []).filter(isQueued).map((p) => p.taskId)), [data]);
 
   const [wanted, setWanted] = useState<FolderId>(readFolder);
   // A remembered folder that is gone (deleted on another device) falls back to the top level.
@@ -276,6 +278,7 @@ export function TasksView() {
                       <TaskItem
                       key={t.id}
                       task={t}
+                      queued={queuedIds.has(t.id)}
                       actions={
                         confirm === `task:${t.id}` ? (
                           <span className="inline-confirm">
@@ -525,7 +528,7 @@ function useDropClass(id: string): string {
   return `drop-${drop.zone}`;
 }
 
-function TaskItem({ task, actions }: { task: Task; actions: ReactNode }) {
+function TaskItem({ task, queued, actions }: { task: Task; queued: boolean; actions: ReactNode }) {
   const id = `task:${task.id}`;
   const drag = useDraggable({ id });
   const dropTarget = useDroppable({ id });
@@ -543,7 +546,7 @@ function TaskItem({ task, actions }: { task: Task; actions: ReactNode }) {
       aria-label={task.title}
       tabIndex={-1}
     >
-      <TaskCard task={task} tilt={false} actions={actions} openable />
+      <TaskCard task={task} tilt={false} actions={actions} openable mode={{ queued }} />
     </div>
   );
 }
