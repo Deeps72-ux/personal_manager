@@ -1,4 +1,5 @@
 import {
+  AppConfigSchema,
   AuthResponseSchema,
   ErrorResponseSchema,
   PhotoReadResponseSchema,
@@ -9,6 +10,7 @@ import {
 } from "@pm/shared";
 import type { z } from "zod";
 import { AuthExpiredError, NetworkError, RemoteError } from "../core/errors.ts";
+import type { AppConfigApi } from "../core/app-config.ts";
 import type { PhotoReaderApi, RemoteApi } from "../core/ports.ts";
 
 /** Reading one photo on a small Mac can take minutes (and others may be ahead of it). */
@@ -23,7 +25,7 @@ export interface HttpApiOptions {
 }
 
 /** RemoteApi over HTTP + JSON. Every response is validated against the shared schemas. */
-export class HttpRemoteApi implements RemoteApi, PhotoReaderApi {
+export class HttpRemoteApi implements RemoteApi, PhotoReaderApi, AppConfigApi {
   private readonly opts: HttpApiOptions;
   constructor(opts: HttpApiOptions) {
     this.opts = opts;
@@ -43,6 +45,10 @@ export class HttpRemoteApi implements RemoteApi, PhotoReaderApi {
   }
   pull(cursor: number) {
     return this.call("GET", `/api/sync/pull?cursor=${cursor}`, PullResponseSchema, undefined, true);
+  }
+  /** The thresholds the server's app-config.json sets. */
+  getConfig() {
+    return this.call("GET", "/api/config", AppConfigSchema, undefined, true);
   }
   async readPhoto(image: string) {
     return (await this.call("POST", "/api/photos/read", PhotoReadResponseSchema, { image }, true, PHOTO_TIMEOUT_MS)).cards;

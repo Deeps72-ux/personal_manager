@@ -1,4 +1,4 @@
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { z } from "zod";
 import { SYNC_LIMITS } from "@pm/shared";
 
@@ -37,6 +37,9 @@ export interface Config {
   webDir: string | null;
   accessLog: boolean;
   ollama: { url: string; model: string; timeoutMs: number };
+  /** The APP CONFIG file (thresholds sent to every device), and the shipped defaults it starts from. */
+  appConfigPath: string;
+  appConfigDefaultsPath: string;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -56,5 +59,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     webDir: e.WEB_DIR ? resolve(e.WEB_DIR) : null,
     accessLog: e.ACCESS_LOG,
     ollama: { url: e.OLLAMA_URL, model: e.OLLAMA_MODEL, timeoutMs: e.OLLAMA_TIMEOUT_MS },
+    appConfigPath: resolve(e.DATA_DIR, "app-config.json"),
+    // Next to this file in development, next to server.mjs in a release (same trick as migrations).
+    appConfigDefaultsPath: join(import.meta.dirname, "app-config.default.json"),
   };
 }

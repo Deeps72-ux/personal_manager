@@ -68,6 +68,8 @@ describe("deviationPoints", () => {
   });
 });
 
+const HOUR = 60 * 60_000;
+
 describe("focusPoints (per focus window: 1 hour by default)", () => {
   const now = at(23);
   it("one activity all hour = count 1 = 100%; every sync stretch, and every gap, adds 1", () => {
@@ -79,7 +81,7 @@ describe("focusPoints (per focus window: 1 hour by default)", () => {
         timed("B", at(10, 50), 10), // 10:40–10:50 gap, then B again → A, B, gap, B = count 4
       ],
       null,
-      now,
+      now, HOUR
     );
     expect(pts.map((p) => [p.title, p.value, p.detail])).toEqual([
       ["09:00 – 10:00", 100, "count 1"],
@@ -88,23 +90,23 @@ describe("focusPoints (per focus window: 1 hour by default)", () => {
   });
 
   it("A, gap, B = 2 switches; the same activity across two logs is no switch", () => {
-    const pts = focusPoints([timed("A", at(9), 20), timed("B", at(9, 40), 20), timed("C", at(11), 30), timed("c;", at(11, 30), 30)], null, now);
+    const pts = focusPoints([timed("A", at(9), 20), timed("B", at(9, 40), 20), timed("C", at(11), 30), timed("c;", at(11, 30), 30)], null, now, HOUR);
     expect(pts.map((p) => p.value)).toEqual([100 / 3, 100]);
   });
 
   it("a log spanning hours scores in each; the running timer and the future are not scored yet", () => {
-    const pts = focusPoints([timed("A", at(9, 30), 60)], at(12), at(12, 30));
+    const pts = focusPoints([timed("A", at(9, 30), 60)], at(12), at(12, 30), HOUR);
     expect(pts.map((p) => [p.title, p.value])).toEqual([
       ["09:00 – 10:00", 50], // gap 09:00–09:30, then A
       ["10:00 – 11:00", 50], // A until 10:30, then gap
     ]);
     // Hour 12 is the running timer's: nothing scored there even with a log in it.
-    expect(focusPoints([timed("B", at(11, 50), 5)], at(12), at(12, 30)).map((p) => p.title)).toEqual(["11:00 – 12:00"]);
+    expect(focusPoints([timed("B", at(11, 50), 5)], at(12), at(12, 30), HOUR).map((p) => p.title)).toEqual(["11:00 – 12:00"]);
   });
 
   it("hours with only older untimed manual logs get no point", () => {
     const old: LogEntry = { id: uuidv7(at(20)), day: DAY, seconds: 3600, taskTitle: "old", focus: null, deviation: null };
-    expect(focusPoints([old], null, now)).toEqual([]);
+    expect(focusPoints([old], null, now, HOUR)).toEqual([]);
   });
 });
 
@@ -114,23 +116,23 @@ describe("focus with ASYNC tasks (the mode frozen on each log)", () => {
 
   it("async tasks add 1 per DIFFERENT task, however often you go back; sync ones per stretch", () => {
     // A B A B (all async, 15 min each): 2 different tasks → count 2 → 50%
-    const ab = focusPoints([async("A", 9, 0, 15), async("B", 9, 15, 15), async("A", 9, 30, 15), async("B", 9, 45, 15)], null, now);
+    const ab = focusPoints([async("A", 9, 0, 15), async("B", 9, 15, 15), async("A", 9, 30, 15), async("B", 9, 45, 15)], null, now, HOUR);
     expect(ab.map((p) => [p.value, p.detail])).toEqual([[50, "count 2"]]);
     // The same, sync: 4 stretches → count 4 → 25%
-    const sync = focusPoints([timed("A", at(9), 15), timed("B", at(9, 15), 15), timed("A", at(9, 30), 15), timed("B", at(9, 45), 15)], null, now);
+    const sync = focusPoints([timed("A", at(9), 15), timed("B", at(9, 15), 15), timed("A", at(9, 30), 15), timed("B", at(9, 45), 15)], null, now, HOUR);
     expect(sync.map((p) => p.detail)).toEqual(["count 4"]);
     // One async task all hour: count 1 → 100%
-    expect(focusPoints([async("A", 9, 0, 60)], null, now).map((p) => p.value)).toEqual([100]);
+    expect(focusPoints([async("A", 9, 0, 60)], null, now, HOUR).map((p) => p.value)).toEqual([100]);
   });
 
   it("a mixed hour: sync stretches + different async tasks + gaps", () => {
     // sync S, async A, sync S, async A, gap → S, S (2) + A (1) + gap (1) = count 4
-    const pts = focusPoints([timed("S", at(9), 10), async("A", 9, 10, 10), timed("S", at(9, 20), 10), async("A", 9, 30, 10)], null, now);
+    const pts = focusPoints([timed("S", at(9), 10), async("A", 9, 10, 10), timed("S", at(9, 20), 10), async("A", 9, 30, 10)], null, now, HOUR);
     expect(pts.map((p) => p.detail)).toEqual(["count 4"]);
   });
 
   it("logs without a mode (older ones) count as sync: their scores never change", () => {
-    const pts = focusPoints([timed("A", at(9), 30), timed("B", at(9, 30), 30)], null, now);
+    const pts = focusPoints([timed("A", at(9), 30), timed("B", at(9, 30), 30)], null, now, HOUR);
     expect(pts.map((p) => p.value)).toEqual([50]);
   });
 
@@ -150,15 +152,18 @@ describe("focus with ASYNC tasks (the mode frozen on each log)", () => {
 
 describe("needsReason / logDeviation", () => {
   const history: PriorityAt[] = [{ at: at(8), titles: ["A", "B"], confirmed: true }];
-  it("asks only for a log that deviated and has no reason yet", () => {
+  it("asks only for a log that deviated beyond the limit and has no reason yet", () => {
     const top = timed("A", at(10), 30);
     const other = timed("B", at(10, 30), 30);
     expect(logDeviation(top, history)).toBe(0);
-    expect(needsReason(top, history)).toBe(false);
-    expect(logDeviation(other, history)).toBeGreaterThan(0);
-    expect(needsReason(other, history)).toBe(true);
-    expect(needsReason({ ...other, reason: "a call" }, history)).toBe(false);
-    expect(needsReason(other, [])).toBe(false); // nothing confirmed: not scored, nothing to explain
+    expect(needsReason(top, history, undefined, 0)).toBe(false);
+    const d = logDeviation(other, history)!;
+    expect(d).toBeGreaterThan(0);
+    expect(needsReason(other, history, undefined, 0)).toBe(true);
+    expect(needsReason(other, history, undefined, d)).toBe(false); // at the limit: acceptable
+    expect(needsReason(other, history, undefined, d - 1)).toBe(true);
+    expect(needsReason({ ...other, reason: "a call" }, history, undefined, 0)).toBe(false);
+    expect(needsReason(other, [], undefined, 0)).toBe(false); // nothing confirmed: not scored, nothing to explain
   });
 });
 

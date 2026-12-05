@@ -7,7 +7,7 @@ import { dayLayout, knownSpan } from "../core/timeline.ts";
 import { acceptsTyping, chipText, filterPicks, formatDayLong, pad2, pickOrder } from "../core/views.ts";
 import { cardLook, useActivityHue } from "./colors.ts";
 import { ChevronLeft, XIcon } from "./icons.tsx";
-import { useLive, useServices } from "./services.tsx";
+import { useAppConfig, useLive, useServices } from "./services.tsx";
 import { FolderChip, useFolderName } from "./folder-chip.tsx";
 import { SplitBar } from "./SplitBar.tsx";
 import { DayPriority } from "./DayPriority.tsx";
@@ -50,6 +50,8 @@ export function DaySheet({ day, onBack }: { day: Day; onBack: () => void }) {
   const folderName = useFolderName();
   const hue = useActivityHue();
   const input = useRef<HTMLInputElement>(null);
+  // A log above this deviation (app config, from the server) needs a reason.
+  const deviationLimit = useAppConfig()?.deviation.thresholdPercent;
   const [view, setView] = useState<"log" | "priority">("log");
 
   const layout = useMemo(() => dayLayout(day, entries ?? [], timerStart ?? null), [day, entries, timerStart]);
@@ -141,7 +143,8 @@ export function DaySheet({ day, onBack }: { day: Day; onBack: () => void }) {
                 </button>
               );
               const source = e.source && <span className="entry-source muted"> · {e.source}</span>;
-              const deviated = slices.some((sl) => sl.deviation !== null && sl.deviation > 0) || (e.deviation ?? 0) > 0;
+              const worst = Math.max(-1, ...slices.map((sl) => sl.deviation ?? -1), e.deviation ?? -1);
+          const deviated = deviationLimit !== undefined && worst > deviationLimit;
               const reason =
                 e.reason || deviated ? (
                   <span className="entry-reason">

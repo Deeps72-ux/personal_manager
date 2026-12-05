@@ -1,3 +1,6 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { uuidv7, type Change, type LogEntry, type NewChange, type Task } from "@pm/shared";
 import { loadConfig, type Config } from "../src/config.ts";
 import { buildContainer } from "../src/container.ts";
@@ -26,7 +29,8 @@ export class PlainHasher implements PasswordHasher {
 
 export function testContainer(overrides: Partial<Config> = {}) {
   const clock = new FakeClock();
-  const config: Config = { ...loadConfig({}), dbPath: ":memory:", ...overrides };
+  const dir = mkdtempSync(join(tmpdir(), "pm-test-"));
+  const config: Config = { ...loadConfig({}), dbPath: ":memory:", appConfigPath: join(dir, "app-config.json"), ...overrides };
   const c = buildContainer(config, { clock, hasher: new PlainHasher() });
   return { ...c, clock };
 }

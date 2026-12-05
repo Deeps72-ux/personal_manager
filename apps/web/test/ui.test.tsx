@@ -16,6 +16,7 @@ import { SyncEngine } from "../src/core/sync-engine.ts";
 import { App } from "../src/ui/App.tsx";
 import { ServicesProvider, type Services } from "../src/ui/services.tsx";
 import { rankedList } from "../src/core/views.ts";
+import { testConfigStore } from "./support/app-config.ts";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -75,6 +76,7 @@ function renderApp() {
     }),
     photoQueue: new PhotoQueue({ jobs: new MemoryPhotoJobs(), api: { readPhoto: async () => [] } }),
     photos: new PhotoActions({ store, sync }),
+    config: testConfigStore(),
   };
   render(
     <ServicesProvider value={services}>

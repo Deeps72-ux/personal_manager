@@ -10,6 +10,7 @@ import { SseChannel } from "./adapters/sse-channel.ts";
 import { BrowserFileSaver, XlsxLogWriter } from "./adapters/xlsx.ts";
 import { FlowActions, FolderActions, LogActions, PhotoActions, PriorityActions, SlotActions, TaskActions, TimerActions } from "./core/actions.ts";
 import { PhotoQueue } from "./core/photo-queue.ts";
+import { AppConfigStore } from "./core/app-config.ts";
 import { AuthService, SessionHolder } from "./core/auth.ts";
 import { ExportLogs } from "./core/export-logs.ts";
 import { SyncEngine } from "./core/sync-engine.ts";
@@ -39,6 +40,11 @@ auth = new AuthService({ api, sessions: db, store: db, holder });
 
 const priority = new PriorityActions({ store: db, sync });
 const photoQueue = new PhotoQueue({ jobs: db, api, isOnline: () => navigator.onLine });
+const CONFIG_KEY = "pm.appConfig";
+const config = new AppConfigStore({
+  api,
+  cache: { read: () => localStorage.getItem(CONFIG_KEY), write: (json) => localStorage.setItem(CONFIG_KEY, json) },
+});
 const services: Services = {
   store: db,
   holder,
@@ -54,6 +60,7 @@ const services: Services = {
   exporter: new ExportLogs({ store: db, writer: new XlsxLogWriter(), saver: new BrowserFileSaver() }),
   photoQueue,
   photos: new PhotoActions({ store: db, sync }),
+  config,
 };
 
 // Sync triggers from the browser environment.

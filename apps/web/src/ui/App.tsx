@@ -25,7 +25,7 @@ const readTab = (): string => {
 };
 
 export function App() {
-  const { auth, holder, sync, priority } = useServices();
+  const { auth, holder, sync, priority, config } = useServices();
   const [user, setUser] = useState<User | null | "loading">("loading");
   const [expired, setExpired] = useState(false);
 
@@ -51,8 +51,12 @@ export function App() {
     // Then start or end any SCHEDULED priority list that is due (also every few seconds).
     const due = () => void priority.applyDueSlots().catch((err: unknown) => console.error(err));
     let last = sync.getStatus().state;
+    // The thresholds (server's app-config.json): now, and after every finished sync.
+    const refreshConfig = () => void config?.refresh();
+    refreshConfig();
     const off = sync.subscribe((s) => {
       if (s.state === "idle" && last !== "idle") {
+        refreshConfig();
         void priority
           .ensureConfirmedStart()
           .catch((err: unknown) => console.error(err))
@@ -67,7 +71,7 @@ export function App() {
       clearInterval(tick);
       sync.stop();
     };
-  }, [user, sync, priority]);
+  }, [user, sync, priority, config]);
 
   if (user === "loading") return <div className="splash" aria-busy="true" />;
   if (!user) return <AuthScreen expired={expired} onDone={() => setExpired(false)} />;

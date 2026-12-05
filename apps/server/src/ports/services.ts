@@ -3,7 +3,7 @@
  * Injecting them (instead of calling Date.now / crypto directly) keeps use
  * cases deterministic and testable.
  */
-import type { PhotoCard } from "@pm/shared";
+import type { AppConfig, PhotoCard } from "@pm/shared";
 
 export interface Clock {
   nowMs(): number;
@@ -27,6 +27,12 @@ export interface TokenService {
 /** Tells connected devices "user X has new changes up to `cursor`". */
 export interface ChangeNotifier {
   notify(userId: string, cursor: number): void;
+}
+
+/** The APP CONFIG (thresholds for every device), read live from wherever it is kept. */
+export interface AppConfigSource {
+  get(): AppConfig;
+  save(next: AppConfig): AppConfig;
 }
 
 /** Reads a photo of a handwritten list into draft task cards. */

@@ -12,7 +12,6 @@ import {
   type LogEntry,
   type PriorityAt,
 } from "@pm/shared";
-import { FOCUS } from "../config.ts";
 import { windowFocus } from "./timeline.ts";
 import { pad2 } from "./views.ts";
 
@@ -68,7 +67,7 @@ export function logDeviation(e: LogEntry, history: readonly PriorityAt[], folder
 }
 
 /** True when a log deviated beyond `limit` percent and has no reason yet: the user is asked for one. */
-export function needsReason(e: LogEntry, history: readonly PriorityAt[], foldersOf?: FoldersOf, limit = 0): boolean {
+export function needsReason(e: LogEntry, history: readonly PriorityAt[], foldersOf: FoldersOf | undefined, limit: number): boolean {
   if (e.reason) return false;
   const d = logDeviation(e, history, foldersOf);
   return d !== null && d > limit;
@@ -105,13 +104,8 @@ export function deviationPoints(entries: readonly LogEntry[], history: readonly 
   return [...out.values()].sort((a, b) => a.t - b.t);
 }
 
-/** One FOCUS point per focus window (see config FOCUS), in the middle of the part that was scored. */
-export function focusPoints(
-  entries: readonly LogEntry[],
-  timerStart: number | null,
-  now: number,
-  windowMs: number = FOCUS.windowMs,
-): InsightPoint[] {
+/** One FOCUS point per focus window (`windowMs`, from the app config), in the middle of the part that was scored. */
+export function focusPoints(entries: readonly LogEntry[], timerStart: number | null, now: number, windowMs: number): InsightPoint[] {
   return windowFocus(entries, timerStart, now, windowMs).map((w) => ({
     key: `f:${w.start}`,
     t: (w.start + w.end) / 2,
@@ -123,7 +117,7 @@ export function focusPoints(
 }
 
 /** Where a red THRESHOLD line sits on the FOCUS chart: the focus of a window with the threshold count. */
-export const focusThreshold = (count: number = FOCUS.thresholdCount): number => focusFromCount(count);
+export const focusThreshold = (count: number): number => focusFromCount(count);
 
 export interface Window {
   start: number;

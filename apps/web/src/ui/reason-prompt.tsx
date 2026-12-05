@@ -1,6 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { effectiveHistory, formatPercent, REASON_MAX, type LogEntry } from "@pm/shared";
-import { DEVIATION } from "../config.ts";
 import { activityFolders } from "../core/folders.ts";
 import { logDeviation, needsReason } from "../core/insights.ts";
 import { pad2 } from "../core/views.ts";
@@ -39,20 +38,22 @@ interface Ask {
 }
 
 export function ReasonPromptProvider({ children }: { children: ReactNode }) {
-  const { store } = useServices();
+  const { store, config } = useServices();
   const [queue, setQueue] = useState<Ask[]>([]);
 
   const ask = useCallback(
     async (entries: readonly LogEntry[]) => {
-      if (entries.length === 0) return;
+      // The limit comes from the server (app config); until this device has it, nobody is asked.
+      const limit = config?.current?.deviation.thresholdPercent;
+      if (entries.length === 0 || limit === undefined) return;
       const [raw, slots, folders, tasks] = await Promise.all([store.listHistory(), store.listSlots(), store.listFolders(), store.listTasks()]);
       const history = effectiveHistory(raw, slots);
       const foldersOf = activityFolders(folders, tasks);
-      const due = entries.filter((e) => needsReason(e, history, foldersOf, DEVIATION.thresholdPercent));
+      const due = entries.filter((e) => needsReason(e, history, foldersOf, limit));
       if (due.length === 0) return;
       setQueue((q) => [...q, ...due.filter((e) => !q.some((a) => a.logId === e.id)).map((e) => ({ logId: e.id, direct: false }))]);
     },
-    [store],
+    [store, config],
   );
   const askFor = useCallback((logId: string) => setQueue((q) => (q.some((a) => a.logId === logId) ? q : [{ logId, direct: true }, ...q])), []);
 

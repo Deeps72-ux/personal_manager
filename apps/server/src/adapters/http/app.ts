@@ -26,6 +26,7 @@ import type { SignUp } from "../../application/auth/sign-up.ts";
 import type { PullChanges } from "../../application/sync/pull-changes.ts";
 import type { PushChanges } from "../../application/sync/push-changes.ts";
 import type { ReadPhoto } from "../../application/photos/read-photo.ts";
+import type { AppConfigSource } from "../../ports/services.ts";
 import type { ChangeHub } from "../realtime/change-hub.ts";
 import type { RateLimiter } from "./rate-limiter.ts";
 import { staticFiles } from "./static-files.ts";
@@ -40,6 +41,8 @@ export interface HttpDeps {
   readPhoto: ReadPhoto;
   currentCursor: () => Promise<number>;
   hub: ChangeHub;
+  /** Thresholds every device uses (GET /api/config). */
+  appConfig: AppConfigSource;
   authLimiter: RateLimiter;
   sseHeartbeatMs: number;
   maxBodyBytes: number;
@@ -145,6 +148,9 @@ export function createHttpApp(deps: HttpDeps) {
   });
 
   app.get("/api/me", (c) => c.json(c.get("user")));
+
+  /** The APP CONFIG (thresholds): devices fetch it on start and after each sync, and keep a copy for offline. */
+  app.get("/api/config", (c) => c.json(deps.appConfig.get()));
 
   app.post("/api/sync/push", async (c) => {
     const { changes } = await body(c, PushRequestSchema);

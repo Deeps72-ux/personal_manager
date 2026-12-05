@@ -133,6 +133,27 @@ The server talks to `http://127.0.0.1:11434` with the model `qwen2.5vl:3b` by de
 
 If Ollama is not running (or the Mac sleeps), photos just wait on the phone: the Tasks tab says so and tries again every minute.
 
+## Thresholds (focus and deviation)
+
+The app has no thresholds built in: the server sends them. They live in
+
+```
+~/Library/Application Support/PersonalManager/data/app-config.json
+```
+
+```json
+{
+  "deviation": { "thresholdPercent": 15 },
+  "focus": { "thresholdCount": 3, "windowMinutes": 60 }
+}
+```
+
+- `deviation.thresholdPercent`: the red line on Deviation; a log above it asks for a reason.
+- `focus.thresholdCount`: the red line on Focus sits at 100 / count (3 → 33.3%).
+- `focus.windowMinutes`: the length of one focus window.
+
+The server creates the file the first time (from `app-config.default.json` in the app folder). Edit it any time: no restart needed, and every device picks it up on its next sync. A broken edit is ignored (the server keeps the last good values and logs why in `server.log`).
+
 ## Backups
 
 - Daily at 03:00 (or on wake, if the Mac was asleep then), plus one at every install or upgrade.

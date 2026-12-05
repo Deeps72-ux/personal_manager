@@ -1032,6 +1032,9 @@ textarea {
   stroke-width: 1;
   stroke-dasharray: 3 3;
 }
+.chart .good-zone {
+  fill: hsl(140 60% 50% / 0.12);
+}
 .chart .threshold-line {
   stroke: var(--danger);
   stroke-width: 1.5;

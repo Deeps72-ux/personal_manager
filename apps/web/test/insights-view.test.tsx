@@ -6,11 +6,13 @@ import { MemoryStore } from "../src/adapters/memory-store.ts";
 import { localDay } from "../src/core/insights.ts";
 import { InsightsView } from "../src/ui/InsightsView.tsx";
 import { ServicesProvider, type Services } from "../src/ui/services.tsx";
+import { testConfigStore } from "./support/app-config.ts";
+import type { AppConfigStore } from "../src/core/app-config.ts";
 
 const NOW = new Date(2026, 10, 19, 18, 0).getTime(); // Thu 19 Nov 2026, local
 
 /** Hour-long TIMER logs of "A" starting at `starts`; A is #1 of 2 until `swap`, then #2 of 2. */
-async function renderWith(starts: number[], swap = Infinity) {
+async function renderWith(starts: number[], swap = Infinity, config: AppConfigStore | null = testConfigStore()) {
   const store = new MemoryStore();
   await store.write(async (tx) => {
     for (const t of starts) {
@@ -29,7 +31,7 @@ async function renderWith(starts: number[], swap = Infinity) {
     if (swap !== Infinity) await tx.putSnapshot({ id: uuidv7(swap), at: swap, titles: ["B", "A"], confirmed: true });
   });
   render(
-    <ServicesProvider value={{ store } as unknown as Services}>
+    <ServicesProvider value={{ store, ...(config ? { config } : {}) } as unknown as Services}>
       <InsightsView />
     </ServicesProvider>,
   );
@@ -100,5 +102,20 @@ describe("InsightsView", () => {
   it("explains an empty period", async () => {
     await renderWith([]);
     expect(screen.getByText(/Nothing scored in this period/)).toBeTruthy();
+  });
+
+  it("draws the server's thresholds with a light-green acceptable zone on each chart", async () => {
+    await renderWith([new Date(2026, 10, 19, 9).getTime()]);
+    expect(screen.getByLabelText("Threshold 33.3% (count 3)")).toBeTruthy();
+    expect(screen.getByLabelText("Threshold 15% (limit)")).toBeTruthy();
+    expect(screen.getByLabelText("Acceptable 33.3%–100%")).toBeTruthy(); // focus: above the line
+    expect(screen.getByLabelText("Acceptable 0%–15%")).toBeTruthy(); // deviation: below the line
+  });
+
+  it("before the device has the config: no lines, no zones, and focus says it is waiting", async () => {
+    await renderWith([new Date(2026, 10, 19, 9).getTime()], Infinity, null);
+    expect(screen.getByText("waiting for the thresholds from the server")).toBeTruthy();
+    expect(document.querySelector(".threshold, .good-zone")).toBeNull();
+    expect(screen.getByRole("img", { name: "Focus over time, 0 points" })).toBeTruthy();
   });
 });

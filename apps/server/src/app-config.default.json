@@ -1,0 +1,4 @@
+{
+  "deviation": { "thresholdPercent": 15 },
+  "focus": { "thresholdCount": 3, "windowMinutes": 60 }
+}

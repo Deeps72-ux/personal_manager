@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from "react";
 import { effectiveHistory, formatPercent, formatSeconds } from "@pm/shared";
-import { DEVIATION, FOCUS } from "../config.ts";
+import { focusWindowMs } from "../core/app-config.ts";
 import {
   deviationPoints,
   focusPoints,
@@ -20,7 +20,7 @@ import {
 import { activityFolders } from "../core/folders.ts";
 import { useActivityHue } from "./colors.ts";
 import { ChevronLeft, ChevronRight } from "./icons.tsx";
-import { useLive } from "./services.tsx";
+import { useAppConfig, useLive } from "./services.tsx";
 import { attachTimeGestures } from "./time-gestures.ts";
 
 const SPANS: { id: Span; label: string }[] = [
@@ -43,10 +43,14 @@ const EMPTY = { focus: [] as InsightPoint[], deviation: [] as InsightPoint[] };
 
 /**
  * INSIGHTS over time:
- *   FOCUS per window (config FOCUS) = 100 / count, with a red line at the threshold count,
+ *   FOCUS per window = 100 / count, with a red line at the threshold count,
  *   (sync tasks count each stretch, async tasks each different task, gaps 1),
  *   DEVIATION per log, against the priority order(s) in force while it ran
- *   (red line at DEVIATION.thresholdPercent).
+ *   (red line at the deviation threshold).
+ * Window and thresholds come from the server (app config). The ACCEPTABLE
+ * side of each red line is shaded light green: focus above it, deviation
+ * below it. Until the device has the config, focus can't be scored and
+ * no lines are drawn.
  * Day / Week / Month are presets; the time axis itself zooms and pans freely
  * (mouse wheel / drag, trackpad, pinch / swipe), down to one second.
  */
@@ -54,6 +58,8 @@ export function InsightsView() {
   const [view, setView] = useState<Window>(() => spanWindow("week", Date.now(), 0));
   const [hover, setHover] = useState<string | null>(null);
   const hue = useActivityHue();
+  const config = useAppConfig();
+  const windowMs = config ? focusWindowMs(config) : null;
 
   const { from, to } = fetchRange(view);
   const data =
@@ -67,9 +73,12 @@ export function InsightsView() {
         ]);
         const history = effectiveHistory(raw, slots);
         const foldersOf = activityFolders(await s.store.listFolders(), await s.store.listTasks());
-        return { focus: focusPoints(entries, timerStart, Date.now()), deviation: deviationPoints(entries, history, foldersOf) };
+        return {
+          focus: windowMs === null ? [] : focusPoints(entries, timerStart, Date.now(), windowMs),
+          deviation: deviationPoints(entries, history, foldersOf),
+        };
       },
-      [from, to],
+      [from, to, windowMs],
     ) ?? EMPTY;
   const inView = (p: InsightPoint) => p.t >= view.start && p.t < view.end;
   const hours = data.focus.filter(inView);
@@ -152,9 +161,14 @@ export function InsightsView() {
       <div className="charts">
         <Chart
           title="Focus"
-          note={`per ${describeWidth(FOCUS.windowMs)} · 100 / count · red line: count ${FOCUS.thresholdCount}`}
+          note={
+            config && windowMs !== null
+              ? `per ${describeWidth(windowMs)} · 100 / count · red line: count ${config.focus.thresholdCount}`
+              : "waiting for the thresholds from the server"
+          }
           points={data.focus}
-          threshold={{ value: focusThreshold(), label: `count ${FOCUS.thresholdCount}` }}
+          threshold={config ? { value: focusThreshold(config.focus.thresholdCount), label: `count ${config.focus.thresholdCount}` } : undefined}
+          good={config ? { from: focusThreshold(config.focus.thresholdCount), to: 100 } : undefined}
           view={view}
           setView={setView}
           hover={hover}
@@ -164,7 +178,8 @@ export function InsightsView() {
           title="Deviation"
           note="per log · 0% = your top priority"
           points={data.deviation}
-          threshold={{ value: DEVIATION.thresholdPercent, label: "limit" }}
+          threshold={config ? { value: config.deviation.thresholdPercent, label: "limit" } : undefined}
+          good={config ? { from: 0, to: config.deviation.thresholdPercent } : undefined}
           hueOf={(p) => hue(p.title)}
           view={view}
           setView={setView}
@@ -330,11 +345,13 @@ interface ChartProps {
   /** Colour each dot by its activity (a hue); none: the series colour. */
   hueOf?: (p: InsightPoint) => number;
   /** A red THRESHOLD line across the chart at this value (percent). */
-  threshold?: { value: number; label: string };
+  threshold?: { value: number; label: string } | undefined;
+  /** The ACCEPTABLE band (percent, from–to), shaded light green. */
+  good?: { from: number; to: number } | undefined;
 }
 
 /** One series, y fixed at 0–100%, x = time, zoomable / pannable. */
-function Chart({ title, note, points, view, setView, hover, onHover, hueOf, threshold }: ChartProps) {
+function Chart({ title, note, points, view, setView, hover, onHover, hueOf, threshold, good }: ChartProps) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const svgRef = useRef<SVGSVGElement>(null);
   const plotW = Math.max(10, width - PAD.left - PAD.right);
@@ -397,6 +414,16 @@ function Chart({ title, note, points, view, setView, hover, onHover, hueOf, thre
             <rect x={PAD.left} y={0} width={plotW} height={H} />
           </clipPath>
         </defs>
+        {good && good.to > good.from && (
+          <rect
+            className="good-zone"
+            aria-label={`Acceptable ${formatPercent(good.from)}–${formatPercent(good.to)}`}
+            x={PAD.left}
+            width={plotW}
+            y={y(good.to)}
+            height={y(good.from) - y(good.to)}
+          />
+        )}
         {Y_TICKS.map((v) => (
           <g key={v}>
             <line className="grid" x1={PAD.left} x2={PAD.left + plotW} y1={y(v)} y2={y(v)} />
