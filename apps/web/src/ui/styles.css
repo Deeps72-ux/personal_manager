@@ -3219,9 +3219,12 @@ button.brand:hover {
   border-radius: var(--radius);
   box-shadow: var(--shadow);
   cursor: pointer;
+  color: inherit;
+  font: inherit;
+  padding: 0;
   user-select: none;
   -webkit-user-select: none;
-  touch-action: manipulation; /* no double-tap zoom: double-tap opens */
+  touch-action: manipulation;
   transition: transform 0.12s ease, box-shadow 0.12s ease;
 }
 .home-tile:hover {
@@ -3247,12 +3250,6 @@ button.brand:hover {
 }
 .home-tile-label {
   font-weight: 650;
-}
-.home-hint {
-  text-align: center;
-  color: var(--muted);
-  font-size: 0.85rem;
-  margin: 0;
 }
 @media (max-width: 420px) {
   .home-tiles {

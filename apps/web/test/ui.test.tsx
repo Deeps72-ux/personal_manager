@@ -93,7 +93,7 @@ async function signUp(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole("button", { name: "Create account" }));
   await screen.findByText("Personal Manager");
   // Every launch starts on Home: open Priority (the old default) like the user does.
-  await user.dblClick(await screen.findByRole("button", { name: "Priority" }));
+  await user.click(await screen.findByRole("button", { name: "Priority" }));
 }
 
 const nav = () => within(document.querySelector(".tabs-bottom") as HTMLElement);
@@ -116,7 +116,7 @@ describe("PWA UI", () => {
     expect(await screen.findByRole("alert")).toHaveProperty("textContent", "username must be at least 3 characters");
   });
 
-  it("HOME: every launch starts on Home (no tabs); double-click a tile opens it; the logo goes back", async () => {
+  it("HOME: every launch starts on Home (no tabs); one click on a tile opens it; the logo goes back", async () => {
     const { user } = renderApp();
     await user.click(await screen.findByRole("tab", { name: "Create account" }));
     await user.type(screen.getByLabelText("Username"), "deepan");
@@ -124,13 +124,12 @@ describe("PWA UI", () => {
     await user.click(screen.getByRole("button", { name: "Create account" }));
 
     const home = await screen.findByRole("region", { name: "Home" });
-    expect(within(home).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Tasks", "Priority", "Log", "Timer", "Insights"]);
+    expect(within(home).getAllByRole("button").map((b) => b.textContent)).toEqual(["Tasks", "Priority", "Log", "Timer", "Insights"]);
     expect(document.querySelector(".tabs-bottom")).toBeNull();
     expect(document.querySelector(".tabs-top")).toBeNull();
 
-    await user.click(within(home).getByRole("button", { name: "Tasks" })); // one click: nothing
-    expect(screen.getByRole("region", { name: "Home" })).toBeTruthy();
-    await user.dblClick(within(home).getByRole("button", { name: "Tasks" }));
+    expect(screen.queryByText(/double/i)).toBeNull(); // no "how to open" hint
+    await user.click(within(home).getByRole("button", { name: "Tasks" }));
     expect(screen.queryByRole("region", { name: "Home" })).toBeNull();
     expect(nav().getByRole("button", { name: "Tasks" }).getAttribute("aria-current")).toBe("true");
 
