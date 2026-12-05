@@ -9,6 +9,7 @@ import type {
   Day,
   Folder,
   LogEntry,
+  PhotoCard,
   Placement,
   PrioritySlot,
   HiddenActivity,
@@ -155,6 +156,38 @@ export type RealtimeStatus = "connecting" | "open" | "closed" | "unauthorized";
 /** Live "something changed" signal (SSE). Returns a disconnect function. */
 export interface RealtimeChannel {
   connect(handlers: { onChanged(cursor: number): void; onStatus?(status: RealtimeStatus): void }): () => void;
+}
+
+/** Reads a photo of a handwritten list into draft cards (on the server, with a local model). */
+export interface PhotoReaderApi {
+  readPhoto(imageBase64: string): Promise<PhotoCard[]>;
+}
+
+/**
+ * One photo waiting to be read, being read, or read (its draft cards wait
+ * for the review screen). Kept ON THIS DEVICE only, never synced. The photo
+ * itself (`image`) is dropped as soon as it has been read.
+ */
+export interface PhotoJob {
+  id: string;
+  /** When it was taken / picked (epoch ms): photos are read in this order. */
+  createdAt: number;
+  status: "waiting" | "reading" | "read" | "failed";
+  /** The shrunk photo, base64 JPEG; "" once read. */
+  image: string;
+  /** The draft cards, once read. */
+  cards?: PhotoCard[];
+  /** Why it failed (status "failed"). */
+  error?: string;
+}
+
+/** Where photo jobs are kept on this device. */
+export interface PhotoJobStore {
+  listPhotoJobs(): Promise<PhotoJob[]>;
+  putPhotoJob(job: PhotoJob): Promise<void>;
+  deletePhotoJobs(ids: readonly string[]): Promise<void>;
+  /** Called after every change to the jobs. */
+  subscribe(listener: () => void): () => void;
 }
 
 // ───────────── misc ─────────────

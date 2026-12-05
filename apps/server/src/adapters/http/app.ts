@@ -12,6 +12,7 @@ import { getConnInfo } from "@hono/node-server/conninfo";
 import { z } from "zod";
 import {
   CredentialsSchema,
+  PhotoReadRequestSchema,
   PushRequestSchema,
   type ErrorCode,
   type ErrorResponse,
@@ -24,6 +25,7 @@ import type { SignIn } from "../../application/auth/sign-in.ts";
 import type { SignUp } from "../../application/auth/sign-up.ts";
 import type { PullChanges } from "../../application/sync/pull-changes.ts";
 import type { PushChanges } from "../../application/sync/push-changes.ts";
+import type { ReadPhoto } from "../../application/photos/read-photo.ts";
 import type { ChangeHub } from "../realtime/change-hub.ts";
 import type { RateLimiter } from "./rate-limiter.ts";
 import { staticFiles } from "./static-files.ts";
@@ -35,6 +37,7 @@ export interface HttpDeps {
   authenticate: Authenticate;
   push: PushChanges;
   pull: PullChanges;
+  readPhoto: ReadPhoto;
   currentCursor: () => Promise<number>;
   hub: ChangeHub;
   authLimiter: RateLimiter;
@@ -48,7 +51,7 @@ export interface HttpDeps {
 
 type Env = { Variables: { user: User; token: string } };
 
-const STATUS: Record<ErrorCode, 400 | 401 | 403 | 404 | 409 | 413 | 429 | 500> = {
+const STATUS: Record<ErrorCode, 400 | 401 | 403 | 404 | 409 | 413 | 429 | 500 | 503> = {
   invalid_request: 400,
   unauthorized: 401,
   invalid_credentials: 401,
@@ -57,6 +60,7 @@ const STATUS: Record<ErrorCode, 400 | 401 | 403 | 404 | 409 | 413 | 429 | 500> =
   username_taken: 409,
   payload_too_large: 413,
   rate_limited: 429,
+  reader_unavailable: 503,
   internal: 500,
 };
 
@@ -150,6 +154,12 @@ export function createHttpApp(deps: HttpDeps) {
   app.get("/api/sync/pull", async (c) => {
     const cursor = CursorQuery.parse(c.req.query("cursor") ?? "0");
     return c.json(await deps.pull.execute(c.get("user").id, cursor));
+  });
+
+  /** PHOTO → draft task cards, read by the local model. The photo is not kept. */
+  app.post("/api/photos/read", async (c) => {
+    const { image } = await body(c, PhotoReadRequestSchema);
+    return c.json(await deps.readPhoto.execute(image));
   });
 
   /**

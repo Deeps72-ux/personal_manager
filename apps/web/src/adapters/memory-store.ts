@@ -3,7 +3,7 @@
  * Liskov substitution: the same contract tests pass for this and for Dexie.
  */
 import type { Change, Day, Folder, HiddenActivity, LogEntry, Placement, PrioritySlot, PrioritySnapshot, Task } from "@pm/shared";
-import type { LocalStore, LocalTx, Session, SessionStore } from "../core/ports.ts";
+import type { LocalStore, LocalTx, PhotoJob, PhotoJobStore, Session, SessionStore } from "../core/ports.ts";
 
 interface Data {
   tasks: Map<string, Task>;
@@ -212,5 +212,29 @@ export class MemorySessionStore implements SessionStore {
   async clear() {
     this.session = null;
     this.ownerId = null;
+  }
+}
+
+/** In-memory photo jobs (tests). */
+export class MemoryPhotoJobs implements PhotoJobStore {
+  private jobs = new Map<string, PhotoJob>();
+  private readonly listeners = new Set<() => void>();
+  async listPhotoJobs() {
+    return [...this.jobs.values()].sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1));
+  }
+  async putPhotoJob(job: PhotoJob) {
+    this.jobs.set(job.id, { ...job });
+    this.emit();
+  }
+  async deletePhotoJobs(ids: readonly string[]) {
+    for (const id of ids) this.jobs.delete(id);
+    this.emit();
+  }
+  subscribe(listener: () => void) {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+  private emit() {
+    for (const l of this.listeners) l();
   }
 }

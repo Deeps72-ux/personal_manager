@@ -19,6 +19,7 @@ import { isQueued } from "../core/views.ts";
 import { FolderIcon, FolderPlusIcon, ListPlusIcon, MoveIcon, PencilIcon, XIcon } from "./icons.tsx";
 import { useLive, useServices } from "./services.tsx";
 import { TaskCard } from "./TaskCard.tsx";
+import { PhotoPanel } from "./PhotoPanel.tsx";
 import { useDragAutoScroll } from "./drag-autoscroll.ts";
 
 const FOLDER_KEY = "pm.tasks.folder";
@@ -169,6 +170,8 @@ export function TasksView() {
           </p>
         )}
       </form>
+
+      <PhotoPanel folderId={current} />
 
       {tree && (
         <FolderBrowser

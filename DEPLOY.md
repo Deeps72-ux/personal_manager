@@ -119,6 +119,20 @@ This is your choice; the deploy scripts never change system settings.
 
 ---
 
+## Photo → task cards (local model, optional)
+
+Photos of handwritten lists are read by a model running **on this Mac** (Ollama). Photos never leave your machines and are thrown away once read.
+
+```bash
+brew install ollama            # or the app from https://ollama.com
+brew services start ollama     # keeps it running in the background (port 11434, localhost only)
+ollama pull qwen2.5vl:3b       # about 3 GB; fits an 8 GB MacBook Air
+```
+
+The server talks to `http://127.0.0.1:11434` with the model `qwen2.5vl:3b` by default. To change either, set `OLLAMA_URL` / `OLLAMA_MODEL` (and `OLLAMA_TIMEOUT_MS`, default 5 minutes per photo) in the service's environment. If the reader is slow or misreads your writing, try `ollama pull gemma3:4b` and set `OLLAMA_MODEL=gemma3:4b`.
+
+If Ollama is not running (or the Mac sleeps), photos just wait on the phone: the Tasks tab says so and tries again every minute.
+
 ## Backups
 
 - Daily at 03:00 (or on wake, if the Mac was asleep then), plus one at every install or upgrade.

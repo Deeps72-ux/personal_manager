@@ -46,6 +46,7 @@ export const ErrorCodeSchema = z.enum([
   "rate_limited",
   "not_found",
   "payload_too_large",
+  "reader_unavailable",
   "internal",
 ]);
 export type ErrorCode = z.infer<typeof ErrorCodeSchema>;

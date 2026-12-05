@@ -6,8 +6,9 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { todayLocal, type Change, type PullResponse } from "@pm/shared";
-import { MemorySessionStore, MemoryStore } from "../src/adapters/memory-store.ts";
-import { FlowActions, FolderActions, LogActions, PriorityActions, SlotActions, TaskActions, TimerActions } from "../src/core/actions.ts";
+import { MemoryPhotoJobs, MemorySessionStore, MemoryStore } from "../src/adapters/memory-store.ts";
+import { FlowActions, FolderActions, LogActions, PhotoActions, PriorityActions, SlotActions, TaskActions, TimerActions } from "../src/core/actions.ts";
+import { PhotoQueue } from "../src/core/photo-queue.ts";
 import { AuthService, SessionHolder } from "../src/core/auth.ts";
 import { ExportLogs } from "../src/core/export-logs.ts";
 import type { RemoteApi } from "../src/core/ports.ts";
@@ -72,6 +73,8 @@ function renderApp() {
       writer: { writeLog: async () => new Blob(["xlsx"]) },
       saver: { save: (_b, name) => void saved.push(name) },
     }),
+    photoQueue: new PhotoQueue({ jobs: new MemoryPhotoJobs(), api: { readPhoto: async () => [] } }),
+    photos: new PhotoActions({ store, sync }),
   };
   render(
     <ServicesProvider value={services}>

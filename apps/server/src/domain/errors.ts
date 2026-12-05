@@ -43,3 +43,10 @@ export class SignUpDisabledError extends DomainError {
     super("signup_disabled", "Sign-up is disabled on this server");
   }
 }
+
+/** The photo reader (the local model) is not running or failed: try again later. */
+export class ReaderUnavailableError extends DomainError {
+  constructor(message = "The photo reader is not running on the server") {
+    super("reader_unavailable", message);
+  }
+}

@@ -4,7 +4,7 @@
  */
 import { Dexie, type Table } from "dexie";
 import type { Change, Day, Folder, HiddenActivity, LogEntry, Placement, PrioritySlot, PrioritySnapshot, Task } from "@pm/shared";
-import type { LocalStore, LocalTx, Session, SessionStore } from "../core/ports.ts";
+import type { LocalStore, LocalTx, PhotoJob, PhotoJobStore, Session, SessionStore } from "../core/ports.ts";
 
 interface OutboxRow {
   seq?: number;
@@ -26,6 +26,7 @@ class Db extends Dexie {
   hidden!: Table<HiddenActivity, string>;
   outbox!: Table<OutboxRow, number>;
   meta!: Table<MetaRow, string>;
+  photos!: Table<PhotoJob, string>;
 
   constructor(name: string) {
     super(name);
@@ -40,6 +41,7 @@ class Db extends Dexie {
     this.version(3).stores({ folders: "id" });
     this.version(4).stores({ slots: "id, startMs" });
     this.version(5).stores({ hidden: "id" });
+    this.version(6).stores({ photos: "id, createdAt" }); // this device only: never synced
   }
 }
 
@@ -49,7 +51,7 @@ const TIMER_PROVISIONAL_KEY = "timerProvisional";
 const live = <T extends { deletedAt?: number | null | undefined }>(rows: T[]): T[] => rows.filter((r) => r.deletedAt == null);
 const byAtThenId = (a: PrioritySnapshot, b: PrioritySnapshot) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
-export class DexieStore implements LocalStore, SessionStore {
+export class DexieStore implements LocalStore, SessionStore, PhotoJobStore {
   private readonly db: Db;
   private readonly listeners = new Set<() => void>();
   private readonly channel: BroadcastChannel | null;
@@ -170,9 +172,22 @@ export class DexieStore implements LocalStore, SessionStore {
   async timerStart() {
     return ((await this.db.meta.get(TIMER_KEY))?.value as number | undefined) ?? null;
   }
+  async listPhotoJobs() {
+    return this.db.photos.orderBy("createdAt").toArray();
+  }
+  async putPhotoJob(job: PhotoJob) {
+    await this.db.photos.put(job);
+    this.emit();
+  }
+  async deletePhotoJobs(ids: readonly string[]) {
+    if (ids.length === 0) return;
+    await this.db.photos.bulkDelete([...ids]);
+    this.emit();
+  }
+
   async wipe() {
     const db = this.db;
-    await db.transaction("rw", [db.tasks, db.placements, db.folders, db.logs, db.history, db.slots, db.hidden, db.outbox, db.meta], async () => {
+    await db.transaction("rw", [db.tasks, db.placements, db.folders, db.logs, db.history, db.slots, db.hidden, db.outbox, db.meta, db.photos], async () => {
       await Promise.all([
         db.tasks.clear(),
         db.placements.clear(),
@@ -183,6 +198,7 @@ export class DexieStore implements LocalStore, SessionStore {
         db.hidden.clear(),
         db.outbox.clear(),
         db.meta.clear(),
+        db.photos.clear(),
       ]);
     });
     this.emit();

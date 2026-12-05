@@ -1,6 +1,7 @@
 import {
   AuthResponseSchema,
   ErrorResponseSchema,
+  PhotoReadResponseSchema,
   PullResponseSchema,
   PushResponseSchema,
   type Change,
@@ -8,7 +9,10 @@ import {
 } from "@pm/shared";
 import type { z } from "zod";
 import { AuthExpiredError, NetworkError, RemoteError } from "../core/errors.ts";
-import type { RemoteApi } from "../core/ports.ts";
+import type { PhotoReaderApi, RemoteApi } from "../core/ports.ts";
+
+/** Reading one photo on a small Mac can take minutes (and others may be ahead of it). */
+const PHOTO_TIMEOUT_MS = 10 * 60 * 1000;
 
 export interface HttpApiOptions {
   /** "" in the browser (same origin); a full URL in tests. */
@@ -19,7 +23,7 @@ export interface HttpApiOptions {
 }
 
 /** RemoteApi over HTTP + JSON. Every response is validated against the shared schemas. */
-export class HttpRemoteApi implements RemoteApi {
+export class HttpRemoteApi implements RemoteApi, PhotoReaderApi {
   private readonly opts: HttpApiOptions;
   constructor(opts: HttpApiOptions) {
     this.opts = opts;
@@ -40,6 +44,9 @@ export class HttpRemoteApi implements RemoteApi {
   pull(cursor: number) {
     return this.call("GET", `/api/sync/pull?cursor=${cursor}`, PullResponseSchema, undefined, true);
   }
+  async readPhoto(image: string) {
+    return (await this.call("POST", "/api/photos/read", PhotoReadResponseSchema, { image }, true, PHOTO_TIMEOUT_MS)).cards;
+  }
 
   private async call<T>(
     method: string,
@@ -47,6 +54,7 @@ export class HttpRemoteApi implements RemoteApi {
     schema: z.ZodType<T> | null,
     body: unknown,
     authed: boolean,
+    timeoutMs = this.opts.timeoutMs ?? 8_000,
   ): Promise<T> {
     const headers: Record<string, string> = {};
     if (body !== undefined) headers["content-type"] = "application/json";
@@ -62,7 +70,7 @@ export class HttpRemoteApi implements RemoteApi {
         method,
         headers,
         body: body === undefined ? null : JSON.stringify(body),
-        signal: AbortSignal.timeout(this.opts.timeoutMs ?? 8_000),
+        signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (err) {
       throw new NetworkError(err instanceof Error ? err.message : "network error");

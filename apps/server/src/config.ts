@@ -16,6 +16,10 @@ const EnvSchema = z.object({
   CLEANUP_INTERVAL_MS: z.coerce.number().int().min(1000).default(6 * 60 * 60 * 1000),
   WEB_DIR: z.string().optional(), // built PWA to serve at "/" (production)
   ACCESS_LOG: bool.default(false),
+  // PHOTO READER: Ollama on this same machine (nothing leaves it).
+  OLLAMA_URL: z.string().url().default("http://127.0.0.1:11434"),
+  OLLAMA_MODEL: z.string().min(1).default("qwen2.5vl:3b"),
+  OLLAMA_TIMEOUT_MS: z.coerce.number().int().min(1000).default(5 * 60 * 1000),
 });
 
 export interface Config {
@@ -32,6 +36,7 @@ export interface Config {
   maxBodyBytes: number;
   webDir: string | null;
   accessLog: boolean;
+  ollama: { url: string; model: string; timeoutMs: number };
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -50,5 +55,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     maxBodyBytes: 4 * 1024 * 1024,
     webDir: e.WEB_DIR ? resolve(e.WEB_DIR) : null,
     accessLog: e.ACCESS_LOG,
+    ollama: { url: e.OLLAMA_URL, model: e.OLLAMA_MODEL, timeoutMs: e.OLLAMA_TIMEOUT_MS },
   };
 }

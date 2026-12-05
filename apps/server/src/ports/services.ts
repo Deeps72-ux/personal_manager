@@ -3,6 +3,7 @@
  * Injecting them (instead of calling Date.now / crypto directly) keeps use
  * cases deterministic and testable.
  */
+import type { PhotoCard } from "@pm/shared";
 
 export interface Clock {
   nowMs(): number;
@@ -26,4 +27,10 @@ export interface TokenService {
 /** Tells connected devices "user X has new changes up to `cursor`". */
 export interface ChangeNotifier {
   notify(userId: string, cursor: number): void;
+}
+
+/** Reads a photo of a handwritten list into draft task cards. */
+export interface PhotoReader {
+  /** `imageBase64`: the photo. Throws ReaderUnavailableError when the reader cannot run. */
+  read(imageBase64: string): Promise<PhotoCard[]>;
 }

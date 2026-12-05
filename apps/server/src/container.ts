@@ -15,16 +15,19 @@ import { PushChanges } from "./application/sync/push-changes.ts";
 import { Argon2PasswordHasher } from "./adapters/crypto/argon2-password-hasher.ts";
 import { RandomTokenService, SystemClock, UuidV7Generator } from "./adapters/crypto/system.ts";
 import { createHttpApp } from "./adapters/http/app.ts";
+import { OllamaPhotoReader } from "./adapters/ollama/ollama-photo-reader.ts";
+import { ReadPhoto } from "./application/photos/read-photo.ts";
 import { RateLimiter } from "./adapters/http/rate-limiter.ts";
 import { ChangeHub } from "./adapters/realtime/change-hub.ts";
 import { openDatabase } from "./adapters/sqlite/database.ts";
 import { SqliteUnitOfWork } from "./adapters/sqlite/unit-of-work.ts";
 import type { Config } from "./config.ts";
-import type { Clock, PasswordHasher } from "./ports/services.ts";
+import type { Clock, PasswordHasher, PhotoReader } from "./ports/services.ts";
 
 export interface Overrides {
   clock?: Clock;
   hasher?: PasswordHasher;
+  photoReader?: PhotoReader;
 }
 
 export function buildContainer(config: Config, overrides: Overrides = {}) {
@@ -45,6 +48,7 @@ export function buildContainer(config: Config, overrides: Overrides = {}) {
     push: new PushChanges({ uow, clock, notifier: hub, handlers: changeHandlers }),
     pull: new PullChanges({ uow, pageSize: config.pullPageSize }),
     cleanup: new Cleanup({ uow, clock, changeLogRetentionDays: config.changeLogRetentionDays }),
+    readPhoto: new ReadPhoto({ reader: overrides.photoReader ?? new OllamaPhotoReader(config.ollama) }),
   };
 
   const app = createHttpApp({

@@ -39,6 +39,7 @@ import {
   type Task,
   type TaskMode,
   type TaskNote,
+  type PhotoCard,
   NOTES_MAX,
   TaskNoteSchema,
 } from "@pm/shared";
@@ -1108,9 +1109,21 @@ async function folderNamed(tx: LocalTx, name: string, parentId: FolderId): Promi
 }
 
 /** A new task at the very top of `folderId` in the TASKS tab (not on the list yet). */
-async function createTaskIn(tx: LocalTx, fields: { title: string; reasonLogId?: string }, folderId: FolderId): Promise<Task> {
-  const parsed = TaskSchema.safeParse({ id: uuidv7(), title: fields.title, description: null, dueDate: null, ...(fields.reasonLogId ? { reasonLogId: fields.reasonLogId } : {}) });
-  if (!parsed.success || fields.title.includes(";")) throw new ValidationError(taskError(fields.title, null, null));
+async function createTaskIn(
+  tx: LocalTx,
+  fields: { title: string; reasonLogId?: string; description?: string | null; mode?: TaskMode },
+  folderId: FolderId,
+): Promise<Task> {
+  const description = fields.description?.trim() ? fields.description.trim() : null;
+  const parsed = TaskSchema.safeParse({
+    id: uuidv7(),
+    title: fields.title,
+    description,
+    dueDate: null,
+    ...(fields.reasonLogId ? { reasonLogId: fields.reasonLogId } : {}),
+    ...(fields.mode === "async" ? { mode: "async" } : {}),
+  });
+  if (!parsed.success || fields.title.includes(";")) throw new ValidationError(taskError(fields.title, description, null));
   const tree = await treeIn(tx);
   const task: Task = { ...parsed.data, folderId, folderRank: rankFor(tree, folderId, "task", null, TOP), folderTop: true };
   await record(tx, { op: "createTask", task });
@@ -1471,6 +1484,96 @@ export class TimerActions {
       return { ok: true, entries };
     });
     if (result.ok) this.deps.sync.requestSync();
+    return result;
+  }
+}
+
+// ───────────── PHOTO → TASK CARDS ─────────────
+
+/** A card from a photo, as the user confirmed it on the review screen. */
+export interface PhotoDraft extends PhotoCard {
+  /** TASKS-tab folder it goes in (null or gone = top level). */
+  folderId: string | null;
+}
+
+export type ImportResult = { ok: true; created: number; restored: number; skipped: number } | { ok: false; error: string };
+
+/** Same card: same title and same description (trimmed; no description = empty). */
+const cardKey = (title: string, description: string | null | undefined) => JSON.stringify([title.trim(), (description ?? "").trim()]);
+
+/** What is wrong with a draft, or null. */
+export function draftError(d: PhotoCard): string | null {
+  if (!d.title.trim()) return "Every card needs a title";
+  if (d.title.includes(";")) return "A title cannot contain ';'";
+  if (d.title.trim().length > LIMITS.titleMax) return `A title can be at most ${LIMITS.titleMax} characters`;
+  if ((d.description ?? "").length > LIMITS.descriptionMax) return `A description can be at most ${LIMITS.descriptionMax} characters`;
+  return null;
+}
+
+export class PhotoActions {
+  private readonly deps: Deps;
+  constructor(deps: Deps) {
+    this.deps = deps;
+  }
+
+  /**
+   * Add the confirmed cards, in ONE transaction (all or nothing), keeping
+   * the paper's order: the first card ends up on top, both in its TASKS
+   * folder and on the PRIORITY list, where each card is a row of its own
+   * (not confirmed). In the same folder, a card that is exactly a live task
+   * (title and description) is dropped silently; one that is exactly a
+   * DELETED task brings that task back instead.
+   */
+  async importCards(drafts: readonly PhotoDraft[]): Promise<ImportResult> {
+    for (const d of drafts) {
+      const err = draftError(d);
+      if (err) return { ok: false, error: err };
+    }
+    const result = await this.deps.store.write(async (tx): Promise<ImportResult> => {
+      const live = await tx.listTasks();
+      const all = await tx.listAllTasks();
+      const liveFolders = new Set((await tx.listFolders()).map((f) => f.id));
+      const onTop: string[] = []; // last = first card of the paper
+      let created = 0;
+      let restored = 0;
+      let skipped = 0;
+      // A card repeated in the batch (same folder): the first one, in paper order, is kept.
+      const seen = new Set<string>();
+      const unique = drafts
+        .map((d) => ({ ...d, folderId: d.folderId && liveFolders.has(d.folderId) ? d.folderId : null, title: d.title.trim() }))
+        .filter((d) => {
+          const k = `${d.folderId}|${cardKey(d.title, d.description)}`;
+          if (seen.has(k)) {
+            skipped++;
+            return false;
+          }
+          seen.add(k);
+          return true;
+        });
+      // Last card first: each new task goes to the TOP of its folder, so the first card ends up highest.
+      for (const d of [...unique].reverse()) {
+        const { folderId, title } = d;
+        const key = cardKey(title, d.description);
+        const here = (t: Task) => (t.folderId ?? null) === folderId && !t.reasonLogId && cardKey(t.title, t.description) === key;
+        if (live.some(here)) {
+          skipped++;
+          continue;
+        }
+        const gone = all.find((t) => t.deletedAt != null && here(t));
+        if (gone) {
+          await restoreTaskIn(tx, gone);
+          onTop.push(gone.id);
+          restored++;
+          continue;
+        }
+        const task = await createTaskIn(tx, { title, description: d.description, mode: d.mode }, folderId);
+        onTop.push(task.id);
+        created++;
+      }
+      await addOnTop(tx, onTop);
+      return { ok: true, created, restored, skipped };
+    });
+    if (result.ok && result.created + result.restored > 0) this.deps.sync.requestSync();
     return result;
   }
 }

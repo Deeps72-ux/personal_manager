@@ -1,8 +1,9 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import type { FlowActions, FolderActions, LogActions, PriorityActions, SlotActions, TaskActions, TimerActions } from "../core/actions.ts";
+import type { FlowActions, FolderActions, LogActions, PhotoActions, PriorityActions, SlotActions, TaskActions, TimerActions } from "../core/actions.ts";
 import type { AuthService, SessionHolder } from "../core/auth.ts";
 import type { ExportLogs } from "../core/export-logs.ts";
 import type { LocalStore } from "../core/ports.ts";
+import type { PhotoQueue } from "../core/photo-queue.ts";
 import type { SyncEngine, SyncStatus } from "../core/sync-engine.ts";
 
 /** Everything the UI may use. Built by main.tsx (or by tests with fakes). */
@@ -19,6 +20,10 @@ export interface Services {
   logs: LogActions;
   timer: TimerActions;
   exporter: ExportLogs;
+  /** Photos of handwritten lists waiting to be read (this device only). */
+  photoQueue: PhotoQueue;
+  /** Turns confirmed photo cards into tasks. */
+  photos: PhotoActions;
 }
 
 const Ctx = createContext<Services | null>(null);
