@@ -12,34 +12,8 @@
  */
 import type { DatabaseSync } from "node:sqlite";
 import type { PortalAccount, PortalPermission, PortalRole } from "@pm/shared";
+import type { DeviceRecord, PortalRepository, PortalUserRecord, RolePermissions } from "../../ports/portal.ts";
 import type { Row } from "./sql.ts";
-
-export interface PortalUserRecord {
-  id: string;
-  username: string;
-  passwordHash: string;
-  role: PortalRole;
-  mustChangePassword: boolean;
-  createdAt: number;
-}
-
-/** A device = a login session; `id` is a short public id derived from the session's token hash. */
-export interface DeviceRecord {
-  id: string;
-  tokenHash: string;
-  username: string;
-  nickname: string | null;
-  userAgent: string | null;
-  appVersion: string | null;
-  createdAt: number | null;
-  lastSeenAt: number | null;
-  lastSyncAt: number | null;
-  lastPushed: number | null;
-  lastPulled: number | null;
-  lastError: string | null;
-  lastErrorAt: number | null;
-  expiresAt: number;
-}
 
 const DEVICE_ID_LEN = 16;
 const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
@@ -54,7 +28,7 @@ const toUser = (r: Row): PortalUserRecord => ({
   createdAt: Number(r.created_at),
 });
 
-export class PortalStore {
+export class PortalStore implements PortalRepository {
   private readonly db: DatabaseSync;
   private readonly queue: <T>(fn: () => T) => Promise<T>;
 
@@ -137,7 +111,7 @@ export class PortalStore {
   // ── role permissions ──
   rolePermissions() {
     return this.queue(() => {
-      const out: { admin: PortalPermission[]; viewer: PortalPermission[] } = { admin: [], viewer: [] };
+      const out: RolePermissions = { admin: [], viewer: [] };
       for (const r of this.db.prepare("SELECT role, permission FROM portal_role_permissions ORDER BY permission").all() as Row[]) {
         out[r.role as "admin" | "viewer"].push(r.permission as PortalPermission);
       }

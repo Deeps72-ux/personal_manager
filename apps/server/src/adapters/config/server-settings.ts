@@ -10,18 +10,18 @@
  */
 import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { z } from "zod";
+import type { LiveSettings, LiveSettingsSource } from "../../ports/portal.ts";
 
 export const LiveSettingsSchema = z.strictObject({
   allowSignUp: z.boolean(),
   ollamaModel: z.string().trim().min(1).max(200).regex(/^[\w.:/-]+$/, "letters, digits and . : / - _ only"),
   backupKeep: z.int().min(1).max(1000),
-});
-export type LiveSettings = z.infer<typeof LiveSettingsSchema>;
+}) satisfies z.ZodType<LiveSettings>; // the port's shape (ports/portal.ts)
 
 /** settings.env keys for each setting. */
 const KEYS = { allowSignUp: "PM_ALLOW_SIGNUP", ollamaModel: "PM_OLLAMA_MODEL", backupKeep: "PM_BACKUP_KEEP" } as const;
 
-export class ServerSettings {
+export class ServerSettings implements LiveSettingsSource {
   private readonly path: string | null;
   private readonly startup: LiveSettings;
   private memory: LiveSettings;

@@ -6,10 +6,11 @@ import { execFile } from "node:child_process";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { PortalBackup } from "@pm/shared";
+import type { BackupService } from "../../ports/portal.ts";
 
 const NAME = /^personal-manager-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})\.db$/;
 
-export class Backups {
+export class Backups implements BackupService {
   private readonly opts: { dir: string | null; script: string; env: () => Record<string, string> };
 
   constructor(opts: { dir: string | null; script: string; env: () => Record<string, string> }) {

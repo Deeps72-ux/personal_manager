@@ -24,10 +24,16 @@ import {
   type PortalUser,
   type PortalUsers,
 } from "@pm/shared";
-import type { DeviceTracker } from "../devices/device-tracker.ts";
-import type { PortalStore, PortalUserRecord } from "../../adapters/sqlite/portal-store.ts";
+import type {
+  BackupService,
+  LiveSettings,
+  LiveSettingsSource,
+  OnlineDevices,
+  PortalRepository,
+  PortalUserRecord,
+  ServerStatusSource,
+} from "../../ports/portal.ts";
 import type { AppConfigSource, Clock, IdGenerator, PasswordHasher, TokenService } from "../../ports/services.ts";
-import type { LiveSettings } from "../../adapters/config/server-settings.ts";
 
 export class PortalError extends Error {
   readonly status: 400 | 401 | 403 | 404 | 409 | 500;
@@ -37,18 +43,19 @@ export class PortalError extends Error {
   }
 }
 
+/** Everything here is a port (an interface): the rules never name SQLite, files or processes. */
 export interface PortalDeps {
-  store: PortalStore;
+  store: PortalRepository;
   hasher: PasswordHasher;
   tokens: TokenService;
   ids: IdGenerator;
   clock: Clock;
   idleMs: number;
   appConfig: AppConfigSource;
-  settings: { get(): LiveSettings; save(patch: Partial<LiveSettings>): LiveSettings; readonly file: string | null };
-  devices: DeviceTracker;
-  backups: { readonly dir: string | null; list(): PortalOverview["backups"]; runNow(): Promise<string> };
-  status: () => Promise<PortalOverview["status"]>;
+  settings: LiveSettingsSource;
+  devices: OnlineDevices;
+  backups: BackupService;
+  status: ServerStatusSource;
 }
 
 /** A signed-in portal user and what they may do. */
@@ -115,7 +122,7 @@ export class Portal {
     const devices = (await this.d.store.listDevices(now)).map(({ tokenHash, ...d }) => ({ ...d, online: online.has(tokenHash) }));
     return {
       now,
-      status: await this.d.status(),
+      status: await this.d.status.get(),
       devices,
       accounts: await this.d.store.listAccounts(now),
       config: this.d.appConfig.get(),

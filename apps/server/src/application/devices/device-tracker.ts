@@ -11,6 +11,7 @@
 import type { UnitOfWork } from "../../ports/unit-of-work.ts";
 import type { DeviceActivity } from "../../ports/repositories.ts";
 import type { Clock, TokenService } from "../../ports/services.ts";
+import type { OnlineDevices } from "../../ports/portal.ts";
 
 const SEEN_EVERY_MS = 60_000;
 const ERROR_MAX = 300;
@@ -20,7 +21,7 @@ export interface DeviceHello {
   appVersion: string | null;
 }
 
-export class DeviceTracker {
+export class DeviceTracker implements OnlineDevices {
   private readonly deps: { uow: UnitOfWork; tokens: TokenService; clock: Clock; log?: (msg: string, err: unknown) => void };
   /** Per session (token hash): what was last written, to skip repeats. */
   private readonly seen = new Map<string, { at: number; userAgent: string | null; appVersion: string | null }>();

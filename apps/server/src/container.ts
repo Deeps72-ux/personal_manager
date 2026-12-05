@@ -102,16 +102,18 @@ export function buildContainer(config: Config, overrides: Overrides = {}) {
     settings,
     devices,
     backups,
-    status: async () => ({
-      version,
+    status: {
+      get: async () => ({
+        version,
       startedAt,
       nodeVersion: process.versions.node,
       appPort: config.port,
       databaseBytes: databaseBytes(config.dbPath),
       tailscale: await tailscale.get(clock.nowMs()),
       settingsFile: settings.file,
-      backupDir: backups.dir,
-    }),
+        backupDir: backups.dir,
+      }),
+    },
   });
   const adminApp = createAdminApp({
     portal,
