@@ -747,11 +747,6 @@ textarea {
 .dropzone.over {
   background: var(--primary-soft);
 }
-.dropzone-hint {
-  margin: 0;
-  text-align: center;
-  color: var(--muted);
-}
 .secondsform {
   display: grid;
   gap: 0.5rem;

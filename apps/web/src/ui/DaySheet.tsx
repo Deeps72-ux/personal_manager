@@ -15,6 +15,8 @@ import { PastActivitySuggestions } from "./past-activities.tsx";
 import { useOptionalReasonPrompt } from "./reason-prompt.tsx";
 import { LinkedTasks } from "./linked-tasks.tsx";
 
+const FORM_ID = "day-split-form";
+
 const clock = (t: number) => {
   const d = new Date(t);
   return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
@@ -29,9 +31,10 @@ const clock = (t: number) => {
  * (or tap a task) its activity right in the bar, and save: each labeled
  * piece becomes a manual log exactly there.
  *
- * Under it, every log is shown slice by slice, with its colour: a slice per
+ * Right under it, every log is shown slice by slice, with its colour: a slice per
  * confirmed priority order in force while it ran, with that order's #1 task
- * and the slice's own deviation.
+ * and the slice's own deviation. Then the task cards to tap into a free
+ * piece and "Log it"; the cards are left out when the day has no free time.
  *
  * A switch at the top shows the day's PRIORITY LISTS instead (DayPriority).
  */
@@ -76,6 +79,8 @@ export function DaySheet({ day, onBack }: { day: Day; onBack: () => void }) {
   const sel = bar?.sel ?? -1;
   const picked = segs[sel]?.locked === null ? segs[sel] : undefined;
   const update = (next: Segment[], nextSel = sel) => bar && setBar({ ...bar, segs: next, sel: nextSel });
+  // A free (unlogged) piece to fill: without one, the cards to tap can do nothing.
+  const hasFree = segs.some((p) => p.locked === null);
   const labeled = segs.filter((p) => p.locked === null && p.text.trim()).length;
   // What is typed in the picked piece narrows the cards to tap.
   const typed = picked?.text ?? "";
@@ -115,6 +120,98 @@ export function DaySheet({ day, onBack }: { day: Day; onBack: () => void }) {
       setSaving(false);
     }
   };
+
+  // Logged entries: shown right after the timeline, before the cards to log with.
+  const entryList = (
+    <>
+          <h3 className="section-title">
+            Entries <span className="count">{entries?.length ?? 0}</span>
+          </h3>
+          {entries && entries.length === 0 && <p className="empty">Nothing logged for this day yet.</p>}
+          <ul className="entries">
+            {sorted.flatMap(({ e, span }) => {
+              const slices = logSlices(e, history ?? [], foldersOf);
+              const del = (
+                <button
+                  className="icon"
+                  aria-label={`Delete ${e.taskTitle} entry`}
+                  onClick={() => void logs.remove(e.id)}
+                >
+                  <XIcon />
+                </button>
+              );
+              const source = e.source && <span className="entry-source muted"> · {e.source}</span>;
+              const deviated = slices.some((sl) => sl.deviation !== null && sl.deviation > 0) || (e.deviation ?? 0) > 0;
+              const reason =
+                e.reason || deviated ? (
+                  <span className="entry-reason">
+                    {e.reason ? <span className="entry-meta">reason: {e.reason}</span> : <span className="entry-meta muted">no reason given</span>}
+                    {reasons && (
+                      <button type="button" className="ghost small" onClick={() => reasons.askFor(e.id)}>
+                        {e.reason ? "Edit reason" : "Give reason"}
+                      </button>
+                    )}
+                  </span>
+                ) : null;
+              const swatch = <span className="swatch" style={{ "--hue": hue(e.taskTitle) } as CSSProperties} aria-hidden="true" />;
+              if (slices.length === 0) {
+                const stored = e.deviation ?? null;
+                return [
+                  <li key={e.id} className="entry">
+                    <span className="entry-secs">{span ? `${clock(span.start)}–${clock(span.end)}` : "no time"}</span>
+                    <span className="entry-title">
+                      {swatch}
+                      {e.taskTitle}
+                      {source}
+                      {stored !== null && <span className="entry-meta muted">deviation {formatPercent(stored)}</span>}
+                      <LinkedTasks entry={e} />
+                      {reason}
+                    </span>
+                    <span className="entry-fmt muted">{formatSeconds(e.seconds)}</span>
+                    {del}
+                  </li>,
+                ];
+              }
+              // ONE entry per log; under it, each priority order in force while it ran.
+              const whole = span ?? { start: slices[0]!.start, end: slices.at(-1)!.end };
+              return [
+                <li key={e.id} className="entry">
+                  <span className="entry-secs">
+                    {clock(whole.start)}–{clock(whole.end)}
+                  </span>
+                  <span className="entry-title">
+                    {swatch}
+                    {e.taskTitle}
+                    {source}
+                    {slices.length === 1 ? (
+                      <span className="entry-meta muted">
+                        priority: {slices[0]!.top ?? "none confirmed"}
+                        {slices[0]!.deviation !== null && <> · deviation {formatPercent(slices[0]!.deviation)}</>}
+                      </span>
+                    ) : (
+                      <ul className="entry-slices" aria-label={`${e.taskTitle}: priority by time`}>
+                        {slices.map((sl, k) => (
+                          <li key={k} className="entry-meta muted">
+                            <span className="entry-slice-time">
+                              {clock(sl.start)}–{clock(sl.end)}
+                            </span>{" "}
+                            priority: {sl.top ?? "none confirmed"}
+                            {sl.deviation !== null && <> · deviation {formatPercent(sl.deviation)}</>}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    <LinkedTasks entry={e} />
+                    {reason}
+                  </span>
+                  <span className="entry-fmt muted">{formatSeconds(e.seconds)}</span>
+                  {del}
+                </li>,
+              ];
+            })}
+          </ul>
+    </>
+  );
 
   return (
     <section className="view daysheet">
@@ -161,7 +258,8 @@ export function DaySheet({ day, onBack }: { day: Day; onBack: () => void }) {
         <p className="notice">Logs before {purgedBefore} were deleted; this day is closed.</p>
       ) : (
         bar && (
-          <form className="day-split" onSubmit={(e) => void save(e)}>
+          <>
+          <form id={FORM_ID} className="day-split" onSubmit={(e) => void save(e)}>
             <SplitBar
               label="This day's 24 hours"
               segs={segs}
@@ -183,14 +281,15 @@ export function DaySheet({ day, onBack }: { day: Day; onBack: () => void }) {
                 onText: setText,
               }}
             />
-            {!segs.some((p) => p.locked === null) && (
-              <p className="dropzone-hint">No free time on this day: remove a log to make room</p>
-            )}
-            <PastActivitySuggestions text={typed} tasks={tasks ?? []} onPick={pickTitle} />
+            {!hasFree && <p className="hint day-full">Day full · ✕ an entry below to free up time</p>}
+          </form>
+          {entryList}
+          <div className="day-split day-pick">
+            {hasFree && <PastActivitySuggestions text={typed} tasks={tasks ?? []} onPick={pickTitle} />}
             {tasks && tasks.length > 0 && shownTasks.length === 0 && typed.trim() && (
               <p className="hint pick-none">No matching tasks: it will be logged as you typed it.</p>
             )}
-            {shownTasks.length > 0 && (
+            {hasFree && shownTasks.length > 0 && (
               <div className="palette" aria-label="Your tasks">
                 {shownTasks.map((t) => (
                   <button
@@ -214,100 +313,16 @@ export function DaySheet({ day, onBack }: { day: Day; onBack: () => void }) {
               </p>
             )}
             <div className="row">
-              <button type="submit" className="primary" disabled={labeled === 0 || saving}>
+              <button type="submit" form={FORM_ID} className="primary" disabled={labeled === 0 || saving}>
                 {labeled > 1 ? `Log ${labeled} pieces` : "Log it"}
               </button>
             </div>
-          </form>
+          </div>
+          </>
         )
       )}
+      {locked && entryList}
 
-      <h3 className="section-title">
-        Entries <span className="count">{entries?.length ?? 0}</span>
-      </h3>
-      {entries && entries.length === 0 && <p className="empty">Nothing logged for this day yet.</p>}
-      <ul className="entries">
-        {sorted.flatMap(({ e, span }) => {
-          const slices = logSlices(e, history ?? [], foldersOf);
-          const del = (
-            <button
-              className="icon"
-              aria-label={`Delete ${e.taskTitle} entry`}
-              onClick={() => void logs.remove(e.id)}
-            >
-              <XIcon />
-            </button>
-          );
-          const source = e.source && <span className="entry-source muted"> · {e.source}</span>;
-          const deviated = slices.some((sl) => sl.deviation !== null && sl.deviation > 0) || (e.deviation ?? 0) > 0;
-          const reason =
-            e.reason || deviated ? (
-              <span className="entry-reason">
-                {e.reason ? <span className="entry-meta">reason: {e.reason}</span> : <span className="entry-meta muted">no reason given</span>}
-                {reasons && (
-                  <button type="button" className="ghost small" onClick={() => reasons.askFor(e.id)}>
-                    {e.reason ? "Edit reason" : "Give reason"}
-                  </button>
-                )}
-              </span>
-            ) : null;
-          const swatch = <span className="swatch" style={{ "--hue": hue(e.taskTitle) } as CSSProperties} aria-hidden="true" />;
-          if (slices.length === 0) {
-            const stored = e.deviation ?? null;
-            return [
-              <li key={e.id} className="entry">
-                <span className="entry-secs">{span ? `${clock(span.start)}–${clock(span.end)}` : "no time"}</span>
-                <span className="entry-title">
-                  {swatch}
-                  {e.taskTitle}
-                  {source}
-                  {stored !== null && <span className="entry-meta muted">deviation {formatPercent(stored)}</span>}
-                  <LinkedTasks entry={e} />
-                  {reason}
-                </span>
-                <span className="entry-fmt muted">{formatSeconds(e.seconds)}</span>
-                {del}
-              </li>,
-            ];
-          }
-          // ONE entry per log; under it, each priority order in force while it ran.
-          const whole = span ?? { start: slices[0]!.start, end: slices.at(-1)!.end };
-          return [
-            <li key={e.id} className="entry">
-              <span className="entry-secs">
-                {clock(whole.start)}–{clock(whole.end)}
-              </span>
-              <span className="entry-title">
-                {swatch}
-                {e.taskTitle}
-                {source}
-                {slices.length === 1 ? (
-                  <span className="entry-meta muted">
-                    priority: {slices[0]!.top ?? "none confirmed"}
-                    {slices[0]!.deviation !== null && <> · deviation {formatPercent(slices[0]!.deviation)}</>}
-                  </span>
-                ) : (
-                  <ul className="entry-slices" aria-label={`${e.taskTitle}: priority by time`}>
-                    {slices.map((sl, k) => (
-                      <li key={k} className="entry-meta muted">
-                        <span className="entry-slice-time">
-                          {clock(sl.start)}–{clock(sl.end)}
-                        </span>{" "}
-                        priority: {sl.top ?? "none confirmed"}
-                        {sl.deviation !== null && <> · deviation {formatPercent(sl.deviation)}</>}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                <LinkedTasks entry={e} />
-                {reason}
-              </span>
-              <span className="entry-fmt muted">{formatSeconds(e.seconds)}</span>
-              {del}
-            </li>,
-          ];
-        })}
-      </ul>
         </>
       )}
     </section>
