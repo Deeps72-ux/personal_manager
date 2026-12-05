@@ -10,6 +10,8 @@ import {
   LIMITS,
   activityKey,
   TaskSchema,
+  REASON_MAX,
+  ReasonSchema,
   dayBounds,
   formatSeconds,
   isValidDay,
@@ -60,6 +62,7 @@ import {
 } from "./views.ts";
 import { snapshotList } from "./periods.ts";
 import { atStart, EMPTY_FLOW, validFollow } from "./flow.ts";
+import { REASON_FOLDER_NAME } from "../config.ts";
 
 async function record(tx: LocalTx, c: NewChange): Promise<Change> {
   const change = { changeId: uuidv7(), ...c } as Change;
@@ -108,8 +111,16 @@ async function createLogMerged(tx: LocalTx, entry: LogEntry): Promise<LogEntry> 
     return entry;
   }
   for (const l of absorbed) await record(tx, { op: "deleteLog", logId: l.id });
+  await dropReminders(tx, absorbed.map((l) => l.id));
   const first = [entry, ...absorbed].sort((a, b) => a.startMs! - b.startMs!)[0]!;
-  const merged: LogEntry = { ...entry, taskTitle: first.taskTitle, startMs: start, seconds: Math.floor((end - start) / 1000) };
+  const reason = entry.reason ?? absorbed.find((l) => l.reason)?.reason;
+  const merged: LogEntry = {
+    ...entry,
+    taskTitle: first.taskTitle,
+    startMs: start,
+    seconds: Math.floor((end - start) / 1000),
+    ...(reason ? { reason } : {}),
+  };
   await record(tx, { op: "createLog", entry: merged });
   return merged;
 }
@@ -119,6 +130,12 @@ interface Deps {
   sync: SyncTrigger;
 }
 
+/** Delete the REMINDER cards asking for the reason of these logs. */
+async function dropReminders(tx: LocalTx, logIds: readonly string[]): Promise<void> {
+  if (logIds.length === 0) return;
+  const ids = new Set(logIds);
+  for (const t of await tx.listTasks()) if (t.reasonLogId && ids.has(t.reasonLogId)) await record(tx, { op: "deleteTask", taskId: t.id });
+}
 
 /**
  * PRIORITY HISTORY: a CONFIRMED snapshot of the visible list (never the
@@ -981,8 +998,8 @@ async function folderNamed(tx: LocalTx, name: string, parentId: FolderId): Promi
 }
 
 /** A new task at the very top of `folderId` in the TASKS tab (not on the list yet). */
-async function createTaskIn(tx: LocalTx, fields: { title: string }, folderId: FolderId): Promise<Task> {
-  const parsed = TaskSchema.safeParse({ id: uuidv7(), title: fields.title, description: null, dueDate: null });
+async function createTaskIn(tx: LocalTx, fields: { title: string; reasonLogId?: string }, folderId: FolderId): Promise<Task> {
+  const parsed = TaskSchema.safeParse({ id: uuidv7(), title: fields.title, description: null, dueDate: null, ...(fields.reasonLogId ? { reasonLogId: fields.reasonLogId } : {}) });
   if (!parsed.success || fields.title.includes(";")) throw new ValidationError(taskError(fields.title, null, null));
   const tree = await treeIn(tx);
   const task: Task = { ...parsed.data, folderId, folderRank: rankFor(tree, folderId, "task", null, TOP), folderTop: true };
@@ -1039,6 +1056,14 @@ const loggedFields = (as: LoggedAs | undefined, activity: string): Pick<LogEntry
   taskTitle: (as?.title ?? activity).slice(0, LIMITS.titleMax),
   ...(as?.mode === "async" ? { mode: "async" as const } : {}),
 });
+
+/** "Reason: metro_travel · Sat 5 Dec 10:00–10:30" */
+function reminderTitle(log: LogEntry): string {
+  const when = log.startMs != null ? `${slotLabel({ startMs: log.startMs, endMs: log.startMs + log.seconds * 1000 })}` : log.day;
+  return `Reason: ${log.taskTitle} · ${when}`.slice(0, LIMITS.titleMax);
+}
+
+export type ReasonResult = { ok: true } | { ok: false; error: string };
 
 export type AddLogResult = { ok: true; entry: LogEntry } | { ok: false; error: string };
 export type AddPiecesResult = { ok: true; entries: LogEntry[] } | { ok: false; error: string };
@@ -1119,8 +1144,55 @@ export class LogActions {
   }
 
   async remove(logId: string): Promise<void> {
-    await this.deps.store.write((tx) => record(tx, { op: "deleteLog", logId }));
+    await this.deps.store.write(async (tx) => {
+      await record(tx, { op: "deleteLog", logId });
+      await dropReminders(tx, [logId]);
+    });
     this.deps.sync.requestSync();
+  }
+
+  /**
+   * The REASON a log deviated from the priority order. Saving it removes
+   * the reminder card asking for it. A log deleted meanwhile: its reminder
+   * goes, and nothing is saved.
+   */
+  async setReason(logId: string, reason: string): Promise<ReasonResult> {
+    const parsed = ReasonSchema.safeParse(reason);
+    if (!parsed.success) return { ok: false, error: reason.trim() ? `A reason can be at most ${REASON_MAX} characters` : "Type a reason" };
+    const result = await this.deps.store.write(async (tx): Promise<ReasonResult> => {
+      const log = await tx.getLog(logId);
+      await dropReminders(tx, [logId]);
+      if (!log) return { ok: false, error: "That log was deleted" };
+      if (log.reason !== parsed.data) await record(tx, { op: "setLogReason", logId, reason: parsed.data });
+      return { ok: true };
+    });
+    this.deps.sync.requestSync();
+    return result;
+  }
+
+  /** Delete the reminder cards of a log (e.g. the log was deleted on another device). */
+  async clearReminders(logId: string): Promise<void> {
+    await this.deps.store.write((tx) => dropReminders(tx, [logId]));
+    this.deps.sync.requestSync();
+  }
+
+  /**
+   * The reason was skipped: a REMINDER card asks for it, in the folder
+   * `folderName` (made at the top level if missing) and on top of the
+   * PRIORITY list (not confirmed). Once the reason is saved the card goes.
+   * Nothing happens if the log has a reason, is gone, or has a reminder already.
+   */
+  async skipReason(logId: string, folderName: string = REASON_FOLDER_NAME): Promise<void> {
+    const made = await this.deps.store.write(async (tx) => {
+      const log = await tx.getLog(logId);
+      if (!log || log.reason) return false;
+      if ((await tx.listTasks()).some((t) => t.reasonLogId === logId)) return false;
+      const folderId = await folderNamed(tx, folderName, null);
+      const task = await createTaskIn(tx, { title: reminderTitle(log), reasonLogId: logId }, folderId);
+      await addOnTop(tx, [task.id]);
+      return true;
+    });
+    if (made) this.deps.sync.requestSync();
   }
 
   /** Hard-delete every log entry dated before `day` (on all devices). */

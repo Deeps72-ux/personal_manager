@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { uuidv7, type LogEntry } from "@pm/shared";
+import { uuidv7, type LogEntry, type PriorityAt } from "@pm/shared";
 import {
   MAX_VIEW_MS,
   MIN_VIEW_MS,
@@ -7,7 +7,9 @@ import {
   deviationPoints,
   focusPoints,
   focusThreshold,
+  logDeviation,
   logSlices,
+  needsReason,
   matchSpan,
   spanWindow,
   timeTicks,
@@ -143,6 +145,20 @@ describe("focus with ASYNC tasks (the mode frozen on each log)", () => {
   it("the red line sits at the focus of the threshold count", () => {
     expect(focusThreshold(3)).toBeCloseTo(100 / 3);
     expect(focusThreshold(1)).toBe(100);
+  });
+});
+
+describe("needsReason / logDeviation", () => {
+  const history: PriorityAt[] = [{ at: at(8), titles: ["A", "B"], confirmed: true }];
+  it("asks only for a log that deviated and has no reason yet", () => {
+    const top = timed("A", at(10), 30);
+    const other = timed("B", at(10, 30), 30);
+    expect(logDeviation(top, history)).toBe(0);
+    expect(needsReason(top, history)).toBe(false);
+    expect(logDeviation(other, history)).toBeGreaterThan(0);
+    expect(needsReason(other, history)).toBe(true);
+    expect(needsReason({ ...other, reason: "a call" }, history)).toBe(false);
+    expect(needsReason(other, [])).toBe(false); // nothing confirmed: not scored, nothing to explain
   });
 });
 

@@ -16,6 +16,7 @@ import { SplitBar } from "./SplitBar.tsx";
 import { useLive, useServices } from "./services.tsx";
 import { FolderChip, useFolderName } from "./folder-chip.tsx";
 import { PastActivitySuggestions } from "./past-activities.tsx";
+import { useOptionalReasonPrompt } from "./reason-prompt.tsx";
 import { clearLegacyTimerStart, formatElapsed, readLegacyTimerStart } from "./timer-store.ts";
 
 /** A finger lifting right after the opening touch may land on ✕ or a card: ignore it. */
@@ -51,6 +52,7 @@ const hhmm = (t: number) => {
  */
 export function TimerView() {
   const { timer } = useServices();
+  const reasons = useOptionalReasonPrompt();
   const tasks = useLive(async (s) => pickOrder(await s.store.listTasks(), await s.store.listPlacements(), await s.store.listFolders()), []);
   const start = useLive((s) => s.store.timerStart(), []); // null until ensured
   const folderName = useFolderName();
@@ -149,8 +151,11 @@ export function TimerView() {
     } finally {
       setSaving(false); // never leave ✓ stuck greyed out
     }
-    if (result.ok) hide();
-    else setError(result.error); // keep the bar and the text so nothing is lost
+    if (result.ok) {
+      hide();
+      // Logged: ask why, for each log that deviated (never blocks: the logs are saved).
+      void reasons?.ask(result.entries).catch((err: unknown) => console.error(err));
+    } else setError(result.error); // keep the bar and the text so nothing is lost
   };
 
   const pick = (title: string) => {

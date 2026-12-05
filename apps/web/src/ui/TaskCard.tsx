@@ -7,6 +7,7 @@ import { useOpenFlow } from "./flow-opener.tsx";
 import { FlowIcon } from "./icons.tsx";
 import { cardLook } from "./colors.ts";
 import { ModeToggle } from "./mode-toggle.tsx";
+import { useOptionalReasonPrompt } from "./reason-prompt.tsx";
 
 export { cardLook } from "./colors.ts";
 
@@ -43,6 +44,7 @@ export function TaskCard({
   /** Show the sync / async button (`queued`: it waits in the queue, so it is locked async). */
   mode?: { queued: boolean };
 }) {
+  const reasons = useOptionalReasonPrompt();
   const look = cardLook(task.id);
   const openFlow = useOpenFlow(task.id, openable);
   const flow = hasFlow(task.flow);
@@ -80,9 +82,24 @@ export function TaskCard({
         <FolderChip name={folder} />
         {task.description && <p className="desc">{task.description}</p>}
         {task.dueDate && <span className="due">Due {formatDayLong(task.dueDate)}</span>}
-        {mode && (
+        {(mode || (task.reasonLogId && reasons)) && (
           <div className="taskcard-tags">
             {mode && <ModeToggle task={task} queued={mode.queued} />}
+            {task.reasonLogId && reasons && (
+              <button
+                type="button"
+                className="reason-btn"
+                onPointerDown={(e) => e.stopPropagation()}
+                onKeyDown={(e) => e.stopPropagation()}
+                onDoubleClick={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  reasons.askFor(task.reasonLogId!);
+                }}
+              >
+                Give reason
+              </button>
+            )}
           </div>
         )}
       </div>

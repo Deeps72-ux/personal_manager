@@ -1,6 +1,7 @@
 /**
- * Logging an activity that is no task yet ("journey/metro_travel"), and the
- * SYNC / ASYNC mode frozen on each log.
+ * Logging an activity that is no task yet ("journey/metro_travel"), the
+ * SYNC / ASYNC mode frozen on each log, and the REASON for a deviation
+ * (with its reminder card when skipped).
  */
 import { describe, expect, it } from "vitest";
 import { MemoryStore } from "../src/adapters/memory-store.ts";
@@ -108,5 +109,46 @@ describe("the SYNC / ASYNC mode is frozen on each log", () => {
       [600, "sync"],
       [1200, "async"],
     ]);
+  });
+});
+
+describe("the REASON for a deviation", () => {
+  it("saved on the log; a skipped one leaves a reminder card (folder + top of the list) that goes once the reason is saved", async () => {
+    const app = setup();
+    for (const t of ["B", "A"]) await app.priority.addToList({ kind: "task", id: (await app.raw.create({ title: t })).id });
+    await app.priority.confirm(at(7));
+    const r = await app.logs.add(DAY, 1800, "B", at(9));
+    if (!r.ok) throw new Error(r.error);
+    const logId = r.entry.id;
+
+    await app.logs.skipReason(logId);
+    await app.logs.skipReason(logId); // once only
+    const reminders = (await app.store.listTasks()).filter((t) => t.reasonLogId === logId);
+    expect(reminders).toHaveLength(1);
+    expect(reminders[0]!.title).toMatch(/^Reason: B · /);
+    expect(await app.path(reminders[0]!.title)).toBe("deviation reasons");
+    expect((await app.shown()).startsWith(`${reminders[0]!.title}1 `)).toBe(true);
+    expect((await app.store.listHistory()).length).toBe(1); // not confirmed
+
+    expect(await app.logs.setReason(logId, "   ")).toEqual({ ok: false, error: "Type a reason" });
+    expect(await app.logs.setReason(logId, " the bank called ")).toEqual({ ok: true });
+    expect((await app.store.getLog(logId))!.reason).toBe("the bank called");
+    expect((await app.store.listTasks()).some((t) => t.reasonLogId === logId)).toBe(false);
+    expect(await app.shown()).toBe("A1 B2");
+
+    // A log with a reason asks for no reminder.
+    await app.logs.skipReason(logId);
+    expect((await app.store.listTasks()).some((t) => t.reasonLogId === logId)).toBe(false);
+  });
+
+  it("deleting a log removes its reminder; a reason for a deleted log is refused", async () => {
+    const app = setup();
+    const r = await app.logs.add(DAY, 600, "X", at(9));
+    if (!r.ok) throw new Error(r.error);
+    await app.logs.skipReason(r.entry.id);
+    expect((await app.store.listTasks()).some((t) => t.reasonLogId === r.entry.id)).toBe(true);
+    await app.logs.remove(r.entry.id);
+    expect((await app.store.listTasks()).some((t) => t.reasonLogId === r.entry.id)).toBe(false);
+    expect(await app.logs.setReason(r.entry.id, "late")).toEqual({ ok: false, error: "That log was deleted" });
   });
 });

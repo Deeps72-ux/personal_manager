@@ -55,6 +55,25 @@ export function logSlices(e: LogEntry, history: readonly PriorityAt[], foldersOf
   return [];
 }
 
+/**
+ * The largest DEVIATION of a log over the priority orders in force while it
+ * ran (an older log: the score stored on it). Null when it was not scored.
+ */
+export function logDeviation(e: LogEntry, history: readonly PriorityAt[], foldersOf?: FoldersOf): number | null {
+  const scored = logSlices(e, history, foldersOf)
+    .map((s) => s.deviation)
+    .filter((d): d is number => d !== null);
+  if (scored.length > 0) return Math.max(...scored);
+  return e.deviation ?? null;
+}
+
+/** True when a log deviated beyond `limit` percent and has no reason yet: the user is asked for one. */
+export function needsReason(e: LogEntry, history: readonly PriorityAt[], foldersOf?: FoldersOf, limit = 0): boolean {
+  if (e.reason) return false;
+  const d = logDeviation(e, history, foldersOf);
+  return d !== null && d > limit;
+}
+
 /** One DEVIATION point per scored slice, at its end. Older logs keep the score stored on them. */
 export function deviationPoints(entries: readonly LogEntry[], history: readonly PriorityAt[], foldersOf?: FoldersOf): InsightPoint[] {
   const out = new Map<string, InsightPoint>();

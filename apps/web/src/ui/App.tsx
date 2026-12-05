@@ -5,6 +5,7 @@ import { ConflictBanner } from "./ConflictBanner.tsx";
 import { FolderNamesProvider } from "./folder-chip.tsx";
 import { FlowOpener } from "./flow-opener.tsx";
 import { FlowPage } from "./FlowPage.tsx";
+import { ReasonPromptProvider } from "./reason-prompt.tsx";
 import { activeFeatures, resolveFeatureId } from "./features.tsx";
 import { useLive, useServices } from "./services.tsx";
 import { SyncBadge } from "./SyncBadge.tsx";
@@ -119,11 +120,13 @@ function Shell({ user }: { user: User }) {
 
       <main className="content">
         <ConflictBanner />
-        <FolderNamesProvider>
-          <FlowOpener.Provider value={setFlowTask}>
-            {FEATURE_LIST.map(({ id, View }) => id === tab && <View key={id} navigate={choose} />)}
-          </FlowOpener.Provider>
-        </FolderNamesProvider>
+        <ReasonPromptProvider>
+          <FolderNamesProvider>
+            <FlowOpener.Provider value={setFlowTask}>
+              {FEATURE_LIST.map(({ id, View }) => id === tab && <View key={id} navigate={choose} />)}
+            </FlowOpener.Provider>
+          </FolderNamesProvider>
+        </ReasonPromptProvider>
         {flowTask && (
           <FlowPage
             key={flowTask}

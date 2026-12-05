@@ -2799,7 +2799,8 @@ textarea {
   align-items: center;
   gap: 0.35rem;
 }
-.mode-toggle {
+.mode-toggle,
+.reason-btn {
   font: inherit;
   font-size: 0.72rem;
   font-weight: 600;
@@ -2822,6 +2823,10 @@ textarea {
 .mode-toggle:disabled {
   cursor: not-allowed;
   opacity: 0.6;
+}
+.reason-btn {
+  border-color: var(--danger);
+  color: var(--danger);
 }
 .mode-error {
   font-size: 0.75rem;
@@ -2906,4 +2911,48 @@ textarea {
   .prow-card {
     flex-basis: 100%;
   }
+}
+
+/* ── deviation REASON prompt ── */
+.reason-backdrop {
+  align-items: end;
+}
+@media (min-width: 640px) {
+  .reason-backdrop {
+    align-items: center;
+  }
+}
+.reason-modal {
+  width: min(520px, 100%);
+}
+.reason-what {
+  margin: 0 0 0.6rem;
+  overflow-wrap: anywhere;
+}
+.reason-bar {
+  display: flex;
+  gap: 0.5rem;
+  align-items: stretch;
+}
+.reason-bar input {
+  flex: 1;
+  min-width: 0;
+  font-size: 1rem;
+  padding: 0.65rem 0.8rem;
+}
+.reason-ok {
+  display: grid;
+  place-items: center;
+  padding: 0 0.9rem;
+}
+.reason-modal .hint {
+  margin-top: 0.6rem;
+}
+
+.entry-reason {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  overflow-wrap: anywhere;
 }

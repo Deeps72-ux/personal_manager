@@ -23,3 +23,6 @@ export const FOCUS = {
 export const DEVIATION = {
   thresholdPercent: 0,
 } as const;
+
+/** Where REMINDER cards go when a deviation reason is skipped (a top-level folder in Tasks). */
+export const REASON_FOLDER_NAME = "deviation reasons";

@@ -12,6 +12,7 @@ import { FolderChip, useFolderName } from "./folder-chip.tsx";
 import { SplitBar } from "./SplitBar.tsx";
 import { DayPriority } from "./DayPriority.tsx";
 import { PastActivitySuggestions } from "./past-activities.tsx";
+import { useOptionalReasonPrompt } from "./reason-prompt.tsx";
 
 const clock = (t: number) => {
   const d = new Date(t);
@@ -35,6 +36,7 @@ const clock = (t: number) => {
  */
 export function DaySheet({ day, onBack }: { day: Day; onBack: () => void }) {
   const { logs } = useServices();
+  const reasons = useOptionalReasonPrompt();
   const entries = useLive((s) => s.store.listLogsForDay(day), [day]);
   const timerStart = useLive((s) => s.store.timerStart(), []);
   const history = useLive(async (s) => effectiveHistory(await s.store.listHistory(), await s.store.listSlots()), []);
@@ -101,8 +103,10 @@ export function DaySheet({ day, onBack }: { day: Day; onBack: () => void }) {
     setSaving(true);
     try {
       const r = await logs.addPieces(day, segs);
-      if (r.ok) setError(null);
-      else setError(r.error);
+      if (r.ok) {
+        setError(null);
+        void reasons?.ask(r.entries).catch((err: unknown) => console.error(err));
+      } else setError(r.error);
     } catch (err) {
       console.error(err);
       setError("Could not save, try again");
@@ -234,6 +238,18 @@ export function DaySheet({ day, onBack }: { day: Day; onBack: () => void }) {
             </button>
           );
           const source = e.source && <span className="entry-source muted"> · {e.source}</span>;
+          const deviated = slices.some((sl) => sl.deviation !== null && sl.deviation > 0) || (e.deviation ?? 0) > 0;
+          const reason =
+            e.reason || deviated ? (
+              <span className="entry-reason">
+                {e.reason ? <span className="entry-meta">reason: {e.reason}</span> : <span className="entry-meta muted">no reason given</span>}
+                {reasons && (
+                  <button type="button" className="ghost small" onClick={() => reasons.askFor(e.id)}>
+                    {e.reason ? "Edit reason" : "Give reason"}
+                  </button>
+                )}
+              </span>
+            ) : null;
           const swatch = <span className="swatch" style={{ "--hue": hue(e.taskTitle) } as CSSProperties} aria-hidden="true" />;
           if (slices.length === 0) {
             const stored = e.deviation ?? null;
@@ -245,6 +261,7 @@ export function DaySheet({ day, onBack }: { day: Day; onBack: () => void }) {
                   {e.taskTitle}
                   {source}
                   {stored !== null && <span className="entry-meta muted">deviation {formatPercent(stored)}</span>}
+                  {reason}
                 </span>
                 <span className="entry-fmt muted">{formatSeconds(e.seconds)}</span>
                 {del}
@@ -280,6 +297,7 @@ export function DaySheet({ day, onBack }: { day: Day; onBack: () => void }) {
                     ))}
                   </ul>
                 )}
+                {reason}
               </span>
               <span className="entry-fmt muted">{formatSeconds(e.seconds)}</span>
               {del}
