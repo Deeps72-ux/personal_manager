@@ -1,8 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from "react";
 import { effectiveHistory, formatPercent, formatSeconds } from "@pm/shared";
+import { DEVIATION, FOCUS } from "../config.ts";
 import {
   deviationPoints,
   focusPoints,
+  focusThreshold,
   localDay,
   matchSpan,
   panWindow,
@@ -41,8 +43,10 @@ const EMPTY = { focus: [] as InsightPoint[], deviation: [] as InsightPoint[] };
 
 /**
  * INSIGHTS over time:
- *   FOCUS per clock hour = 100 / (1 + activity switches in that hour),
- *   DEVIATION per log, against the priority order(s) in force while it ran.
+ *   FOCUS per window (config FOCUS) = 100 / count, with a red line at the threshold count,
+ *   (sync tasks count each stretch, async tasks each different task, gaps 1),
+ *   DEVIATION per log, against the priority order(s) in force while it ran
+ *   (red line at DEVIATION.thresholdPercent).
  * Day / Week / Month are presets; the time axis itself zooms and pans freely
  * (mouse wheel / drag, trackpad, pinch / swipe), down to one second.
  */
@@ -148,8 +152,9 @@ export function InsightsView() {
       <div className="charts">
         <Chart
           title="Focus"
-          note="per hour · 100% = no switches"
+          note={`per ${describeWidth(FOCUS.windowMs)} · 100 / count · red line: count ${FOCUS.thresholdCount}`}
           points={data.focus}
+          threshold={{ value: focusThreshold(), label: `count ${FOCUS.thresholdCount}` }}
           view={view}
           setView={setView}
           hover={hover}
@@ -159,6 +164,7 @@ export function InsightsView() {
           title="Deviation"
           note="per log · 0% = your top priority"
           points={data.deviation}
+          threshold={{ value: DEVIATION.thresholdPercent, label: "limit" }}
           hueOf={(p) => hue(p.title)}
           view={view}
           setView={setView}
@@ -180,8 +186,8 @@ export function InsightsView() {
 
       {hours.length === 0 && logs.length === 0 && (
         <p className="hint">
-          Nothing scored in this period. Each log gets a deviation per confirmed priority order in force while it ran; each clock
-          hour you logged gets a focus score from how often you switched.
+          Nothing scored in this period. Each log gets a deviation per confirmed priority order in force while it ran; each focus
+          window you logged gets a score of 100 / count (sync tasks count each stretch, async tasks each different task).
         </p>
       )}
 
@@ -323,10 +329,12 @@ interface ChartProps {
   onHover: (key: string | null) => void;
   /** Colour each dot by its activity (a hue); none: the series colour. */
   hueOf?: (p: InsightPoint) => number;
+  /** A red THRESHOLD line across the chart at this value (percent). */
+  threshold?: { value: number; label: string };
 }
 
 /** One series, y fixed at 0–100%, x = time, zoomable / pannable. */
-function Chart({ title, note, points, view, setView, hover, onHover, hueOf }: ChartProps) {
+function Chart({ title, note, points, view, setView, hover, onHover, hueOf, threshold }: ChartProps) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const svgRef = useRef<SVGSVGElement>(null);
   const plotW = Math.max(10, width - PAD.left - PAD.right);
@@ -405,6 +413,14 @@ function Chart({ title, note, points, view, setView, hover, onHover, hueOf }: Ch
             </text>
           </g>
         ))}
+        {threshold && (
+          <g className="threshold" aria-label={`Threshold ${formatPercent(threshold.value)} (${threshold.label})`}>
+            <line className="threshold-line" x1={PAD.left} x2={PAD.left + plotW} y1={y(threshold.value)} y2={y(threshold.value)} />
+            <text className="threshold-label" x={PAD.left + plotW - 4} y={y(threshold.value)} dy={threshold.value > 90 ? "1.1em" : "-0.4em"} textAnchor="end">
+              {formatPercent(threshold.value)} · {threshold.label}
+            </text>
+          </g>
+        )}
         <g clipPath={`url(#${clipId})`}>
           {hovered && <line className="crosshair" x1={hovered.cx} x2={hovered.cx} y1={PAD.top} y2={PAD.top + plotH} />}
           {marks.length > 1 && <path className="series-line" d={path} />}

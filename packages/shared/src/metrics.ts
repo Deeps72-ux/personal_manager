@@ -1,3 +1,5 @@
+import type { TaskMode } from "./entities.ts";
+
 /**
  * FOCUS and DEVIATION of one TIMER log, both in percent (0–100).
  * Pure functions: computed once, when ✓ is pressed, then stored on the log.
@@ -304,8 +306,45 @@ export function deviationSlices(
   return out;
 }
 
-/** FOCUS of one clock hour: 100 / (1 + switches). */
-export const hourFocus = (switches: number): number => 100 / (1 + switches);
+// ───────────── focus: the COUNT of a time window ─────────────
+
+/**
+ * One stretch of a focus window, in time order: an activity (`key`, with the
+ * mode it was LOGGED with) or an unlogged gap (`key` null). Neighbouring
+ * stretches of the same activity are one stretch.
+ */
+export interface FocusRun {
+  key: string | null;
+  mode: TaskMode;
+}
+
+/**
+ * COUNT of a window (at least 1 whenever anything was logged):
+ *   + 1 for every stretch of a SYNC activity (so A, B, A = 3),
+ *   + 1 for every DIFFERENT ASYNC activity (A, B, A = 2, however often you go back),
+ *   + 1 for every unlogged gap.
+ */
+export function focusCount(runs: readonly FocusRun[]): number {
+  const merged: FocusRun[] = [];
+  for (const r of runs) {
+    const last = merged.at(-1);
+    if (last && last.key === r.key && last.mode === r.mode) continue;
+    merged.push(r);
+  }
+  const asyncKeys = new Set<string>();
+  let count = 0;
+  for (const r of merged) {
+    if (r.key !== null && r.mode === "async") asyncKeys.add(r.key);
+    else count++;
+  }
+  return count + asyncKeys.size;
+}
+
+/** FOCUS in percent from a window's COUNT: 100 / count (count 1 = 100%). */
+export const focusFromCount = (count: number): number => 100 / Math.max(1, count);
+
+/** Older name: FOCUS from the switches of a window of sync work (count = switches + 1). */
+export const hourFocus = (switches: number): number => focusFromCount(switches + 1);
 
 /** "33.3%" — one decimal, trailing ".0" dropped. */
 export function formatPercent(value: number): string {

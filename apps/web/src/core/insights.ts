@@ -4,6 +4,7 @@
  */
 import {
   deviationSlices,
+  focusFromCount,
   uuidv7Time,
   type Day,
   type DeviationSlice,
@@ -11,7 +12,8 @@ import {
   type LogEntry,
   type PriorityAt,
 } from "@pm/shared";
-import { hourlyFocus } from "./timeline.ts";
+import { FOCUS } from "../config.ts";
+import { windowFocus } from "./timeline.ts";
 import { pad2 } from "./views.ts";
 
 export type Span = "day" | "week" | "month";
@@ -25,9 +27,9 @@ export interface InsightPoint {
   /** Weight for averages: logged seconds. */
   seconds: number;
   value: number;
-  /** What it is about: the activity, or the hour. */
+  /** What it is about: the activity, or the focus window. */
   title: string;
-  /** Second line of the details: "10:00 – 10:30" or "2 switches". */
+  /** Second line of the details: "10:00 – 10:30" or "count 3". */
   detail: string;
 }
 
@@ -84,17 +86,25 @@ export function deviationPoints(entries: readonly LogEntry[], history: readonly 
   return [...out.values()].sort((a, b) => a.t - b.t);
 }
 
-/** One FOCUS point per clock hour, in the middle of the part that was scored. */
-export function focusPoints(entries: readonly LogEntry[], timerStart: number | null, now: number): InsightPoint[] {
-  return hourlyFocus(entries, timerStart, now).map((h) => ({
-    key: `f:${h.hour}`,
-    t: (h.hour + h.end) / 2,
-    seconds: h.seconds,
-    value: h.focus,
-    title: `${clock(h.hour)} – ${clock(h.end)}`,
-    detail: `${h.switches} switch${h.switches === 1 ? "" : "es"}`,
+/** One FOCUS point per focus window (see config FOCUS), in the middle of the part that was scored. */
+export function focusPoints(
+  entries: readonly LogEntry[],
+  timerStart: number | null,
+  now: number,
+  windowMs: number = FOCUS.windowMs,
+): InsightPoint[] {
+  return windowFocus(entries, timerStart, now, windowMs).map((w) => ({
+    key: `f:${w.start}`,
+    t: (w.start + w.end) / 2,
+    seconds: w.seconds,
+    value: w.focus,
+    title: `${clock(w.start)} – ${clock(w.end)}`,
+    detail: `count ${w.count}`,
   }));
 }
+
+/** Where a red THRESHOLD line sits on the FOCUS chart: the focus of a window with the threshold count. */
+export const focusThreshold = (count: number = FOCUS.thresholdCount): number => focusFromCount(count);
 
 export interface Window {
   start: number;

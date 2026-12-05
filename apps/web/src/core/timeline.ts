@@ -1,12 +1,14 @@
 /**
  * Logs on the clock: where each log sits in its day, the free time left for
- * manual logs, overlapping logs to resolve, and FOCUS per clock hour.
+ * manual logs, overlapping logs to resolve, and FOCUS per window.
  * Pure functions: no storage, no React.
  */
 import {
   activityKey,
   dayBounds,
-  hourFocus,
+  focusCount,
+  focusFromCount,
+  type FocusRun,
   logSpan,
   mergeIntervals,
   overlaps,
@@ -140,62 +142,91 @@ const nextHour = (h: number) => {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours() + 1).getTime();
 };
 
-export interface HourFocus {
-  /** Start of the clock hour. */
-  hour: number;
-  /** End of what was scored: the hour's end, or earlier if it is still running. */
+/** Local midnight of the day containing `t`. */
+const midnightOf = (t: number): number => {
+  const d = new Date(t);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+};
+const nextMidnight = (t: number): number => {
+  const d = new Date(t);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime();
+};
+
+/**
+ * The focus window containing `t`: windows of `windowMs` from local midnight
+ * (the last one of a day is cut at the next midnight). One hour = clock hours.
+ */
+export function focusWindowAt(t: number, windowMs: number): Interval {
+  if (windowMs === HOUR) return { start: hourStart(t), end: nextHour(hourStart(t)) };
+  const day = midnightOf(t);
+  const start = day + Math.floor((t - day) / windowMs) * windowMs;
+  return { start, end: Math.min(start + windowMs, nextMidnight(t)) };
+}
+
+export interface WindowFocus {
+  /** Start of the focus window. */
+  start: number;
+  /** End of what was scored: the window's end, or earlier if it is still running. */
   end: number;
-  switches: number;
+  /** The window's COUNT (see `focusCount`). */
+  count: number;
   focus: number;
-  /** Seconds logged in the scored part of the hour. */
+  /** Seconds logged in the scored part of the window. */
   seconds: number;
 }
 
 /**
- * FOCUS per clock hour = 100 / (1 + switches). Walking the hour, a switch is
- * every change from one activity to another, and an empty stretch counts as
- * an activity of its own (A, gap, B = 2 switches). Time from the running
- * TIMER's start, and the future, is not scored yet. Only hours with at least
- * one log of known time get a score.
+ * FOCUS per window = 100 / count. Walking the window, each stretch is an
+ * activity (with the mode it was LOGGED with: missing = sync) or an empty
+ * stretch (a gap). Sync stretches and gaps add 1 each; async activities add
+ * 1 per different one (see `focusCount`). Time from the running TIMER's
+ * start, and the future, is not scored yet. Only windows with at least one
+ * log of known time get a score.
  */
-export function hourlyFocus(
+export function windowFocus(
   entries: readonly LogEntry[],
   timerStart: number | null,
   now: number,
-): HourFocus[] {
+  windowMs: number = HOUR,
+): WindowFocus[] {
   const byDay = new Map<Day, LogEntry[]>();
   for (const e of entries) byDay.set(e.day, [...(byDay.get(e.day) ?? []), e]);
   const pieces = [...byDay].flatMap(([day, list]) => dayLayout(day, list, timerStart).pieces);
   pieces.sort((a, b) => a.start - b.start);
 
-  const hours = new Set<number>();
+  const starts = new Map<number, number>(); // window start → end
   for (const p of pieces) {
     if (!p.exact) continue;
-    for (let h = hourStart(p.start); h < p.end; h = nextHour(h)) hours.add(h);
+    for (let w = focusWindowAt(p.start, windowMs); w.start < p.end; w = focusWindowAt(w.end, windowMs)) starts.set(w.start, w.end);
   }
   const limit = Math.min(now, timerStart ?? Infinity);
 
-  const out: HourFocus[] = [];
-  for (const hour of [...hours].sort((a, b) => a - b)) {
-    const end = Math.min(nextHour(hour), limit);
-    if (end <= hour) continue;
+  const out: WindowFocus[] = [];
+  for (const [start, windowEnd] of [...starts].sort((a, b) => a[0] - b[0])) {
+    const end = Math.min(windowEnd, limit);
+    if (end <= start) continue;
     const inside = pieces
-      .filter((p) => p.start < end && p.end > hour)
-      .map((p) => ({ start: Math.max(p.start, hour), end: Math.min(p.end, end), key: activityKey(p.entry.taskTitle), exact: p.exact }));
+      .filter((p) => p.start < end && p.end > start)
+      .map((p) => ({
+        start: Math.max(p.start, start),
+        end: Math.min(p.end, end),
+        key: activityKey(p.entry.taskTitle),
+        mode: p.entry.mode ?? "sync",
+        exact: p.exact,
+      }));
     if (!inside.some((p) => p.exact)) continue;
-    const labels: string[] = [];
-    const push = (label: string) => labels.at(-1) !== label && labels.push(label);
-    let cursor = hour;
+    const runs: FocusRun[] = [];
+    let cursor = start;
     let seconds = 0;
     for (const p of inside) {
-      if (p.start > cursor) push("\u0000gap");
-      push(p.key);
+      if (p.start > cursor) runs.push({ key: null, mode: "sync" });
+      runs.push({ key: p.key, mode: p.mode });
       seconds += (p.end - p.start) / 1000;
       cursor = Math.max(cursor, p.end);
     }
-    if (cursor < end) push("\u0000gap");
-    const switches = labels.length - 1;
-    out.push({ hour, end, switches, focus: hourFocus(switches), seconds: Math.round(seconds) });
+    if (cursor < end) runs.push({ key: null, mode: "sync" });
+    const count = focusCount(runs);
+    out.push({ start, end, count, focus: focusFromCount(count), seconds: Math.round(seconds) });
   }
   return out;
 }
