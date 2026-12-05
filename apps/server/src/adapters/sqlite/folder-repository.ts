@@ -12,6 +12,7 @@ const toFolder = (r: Row): Folder => ({
   ...(r.priority === null || r.priority === undefined ? {} : { priority: Number(r.priority) }),
   ...(r.list_rank === null || r.list_rank === undefined ? {} : { listRank: r.list_rank as string }),
   ...(r.list_user_rank === null || r.list_user_rank === undefined ? {} : { listUserRank: Number(r.list_user_rank) }),
+  ...(r.deleted_at === null || r.deleted_at === undefined ? {} : { deletedAt: Number(r.deleted_at) }),
 });
 
 export class SqliteFolderRepository implements FolderRepository {
@@ -37,9 +38,13 @@ export class SqliteFolderRepository implements FolderRepository {
   async insert(userId: string, f: Folder) {
     this.db
       .prepare(
-        "INSERT INTO folders (user_id, id, name, parent_id, rank, top, priority, list_rank, list_user_rank) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO folders (user_id, id, name, parent_id, rank, top, priority, list_rank, list_user_rank, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       )
-      .run(userId, f.id, f.name, f.parentId, f.rank, f.top ? 1 : 0, f.priority ?? null, f.listRank ?? null, f.listUserRank ?? null);
+      .run(userId, f.id, f.name, f.parentId, f.rank, f.top ? 1 : 0, f.priority ?? null, f.listRank ?? null, f.listUserRank ?? null, f.deletedAt ?? null);
+  }
+
+  async setDeletedAt(userId: string, id: string, deletedAt: number | null) {
+    this.db.prepare("UPDATE folders SET deleted_at = ? WHERE user_id = ? AND id = ?").run(deletedAt, userId, id);
   }
 
   async rename(userId: string, id: string, name: string) {

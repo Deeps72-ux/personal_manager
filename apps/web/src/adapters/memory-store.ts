@@ -52,6 +52,8 @@ const clone = (d: Data): Data => ({
 
 const byAtThenId = (a: PrioritySnapshot, b: PrioritySnapshot) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
+const live = <T extends { deletedAt?: number | null | undefined }>(rows: T[]): T[] => rows.filter((r) => r.deletedAt == null);
+
 const byStart = (a: PrioritySlot, b: PrioritySlot) => a.startMs - b.startMs || (a.id < b.id ? -1 : 1);
 
 const byDayThenId = (a: LogEntry, b: LogEntry) => (a.day === b.day ? (a.id < b.id ? -1 : 1) : a.day < b.day ? -1 : 1);
@@ -74,12 +76,18 @@ export class MemoryStore implements LocalStore {
   }
 
   async listTasks() {
+    return live([...this.data.tasks.values()]);
+  }
+  async listAllTasks() {
     return [...this.data.tasks.values()];
   }
   async listPlacements() {
     return [...this.data.placements.values()];
   }
   async listFolders() {
+    return live([...this.data.folders.values()]);
+  }
+  async listAllFolders() {
     return [...this.data.folders.values()];
   }
   async listLogsForDay(day: Day) {
@@ -135,7 +143,8 @@ function txFor(d: Data): LocalTx {
     getTask: async (id) => d.tasks.get(id),
     putTask: async (t) => void d.tasks.set(t.id, t),
     deleteTask: async (id) => void d.tasks.delete(id),
-    listTasks: async () => [...d.tasks.values()],
+    listTasks: async () => live([...d.tasks.values()]),
+    listAllTasks: async () => [...d.tasks.values()],
     getPlacement: async (id) => d.placements.get(id),
     putPlacement: async (p) => void d.placements.set(p.taskId, p),
     deletePlacement: async (id) => void d.placements.delete(id),
@@ -143,7 +152,8 @@ function txFor(d: Data): LocalTx {
     getFolder: async (id) => d.folders.get(id),
     putFolder: async (f) => void d.folders.set(f.id, f),
     deleteFolder: async (id) => void d.folders.delete(id),
-    listFolders: async () => [...d.folders.values()],
+    listFolders: async () => live([...d.folders.values()]),
+    listAllFolders: async () => [...d.folders.values()],
     getLog: async (id) => d.logs.get(id),
     putLog: async (l) => void d.logs.set(l.id, l),
     deleteLog: async (id) => void d.logs.delete(id),

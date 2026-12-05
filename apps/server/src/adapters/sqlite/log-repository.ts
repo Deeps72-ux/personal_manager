@@ -15,6 +15,8 @@ const toLog = (r: Row): LogEntry => ({
   // Left out when not set, so devices on an older version still accept the row.
   ...(typeof r.mode === "string" ? { mode: r.mode as NonNullable<LogEntry["mode"]> } : {}),
   ...(typeof r.reason === "string" ? { reason: r.reason } : {}),
+  ...(typeof r.task_ids === "string" ? { taskIds: JSON.parse(r.task_ids) as string[] } : {}),
+  ...(typeof r.task_description === "string" ? { taskDescription: r.task_description } : {}),
 });
 
 export class SqliteLogRepository implements LogRepository {
@@ -46,8 +48,8 @@ export class SqliteLogRepository implements LogRepository {
   async insert(userId: string, e: LogEntry) {
     this.db
       .prepare(
-        `INSERT INTO log_entries (user_id, id, day, seconds, task_title, focus, deviation, start_ms, source, mode, reason)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO log_entries (user_id, id, day, seconds, task_title, focus, deviation, start_ms, source, mode, reason, task_ids, task_description)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         userId,
@@ -61,7 +63,16 @@ export class SqliteLogRepository implements LogRepository {
         e.source ?? null,
         e.mode ?? null,
         e.reason ?? null,
+        e.taskIds && e.taskIds.length > 0 ? JSON.stringify(e.taskIds) : null,
+        e.taskDescription ?? null,
       );
+  }
+
+  async linkedTaskIds(userId: string) {
+    const out = new Set<string>();
+    const rows = this.db.prepare("SELECT task_ids FROM log_entries WHERE user_id = ? AND task_ids IS NOT NULL").all(userId) as Row[];
+    for (const r of rows) for (const id of JSON.parse(r.task_ids as string) as string[]) out.add(id);
+    return out;
   }
 
   async setReason(userId: string, id: string, reason: string | null) {

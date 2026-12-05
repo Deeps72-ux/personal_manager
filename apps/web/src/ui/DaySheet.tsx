@@ -13,6 +13,7 @@ import { SplitBar } from "./SplitBar.tsx";
 import { DayPriority } from "./DayPriority.tsx";
 import { PastActivitySuggestions } from "./past-activities.tsx";
 import { useOptionalReasonPrompt } from "./reason-prompt.tsx";
+import { LinkedTasks } from "./linked-tasks.tsx";
 
 const clock = (t: number) => {
   const d = new Date(t);
@@ -261,6 +262,7 @@ export function DaySheet({ day, onBack }: { day: Day; onBack: () => void }) {
                   {e.taskTitle}
                   {source}
                   {stored !== null && <span className="entry-meta muted">deviation {formatPercent(stored)}</span>}
+                  <LinkedTasks entry={e} />
                   {reason}
                 </span>
                 <span className="entry-fmt muted">{formatSeconds(e.seconds)}</span>
@@ -297,6 +299,7 @@ export function DaySheet({ day, onBack }: { day: Day; onBack: () => void }) {
                     ))}
                   </ul>
                 )}
+                <LinkedTasks entry={e} />
                 {reason}
               </span>
               <span className="entry-fmt muted">{formatSeconds(e.seconds)}</span>

@@ -57,8 +57,10 @@ export const ChangeSchema = z.discriminatedUnion("op", [
   z.strictObject({ ...base, op: z.literal("setTaskFlow"), taskId: IdSchema, flow: FlowSchema.nullable() }),
   /** Where the user is when following a task's flowchart (null = at the start). */
   z.strictObject({ ...base, op: z.literal("setTaskFollow"), taskId: IdSchema, follow: FlowFollowSchema.nullable() }),
-  /** Hard delete of task + placement. Logs are untouched. */
+  /** Hard delete of task + placement, no trace (reminder cards; older versions). Logs are untouched. */
   z.strictObject({ ...base, op: z.literal("deleteTask"), taskId: IdSchema }),
+  /** SOFT delete (`deletedAt`, it also leaves the PRIORITY list) or restore (null). */
+  z.strictObject({ ...base, op: z.literal("setTaskDeleted"), taskId: IdSchema, deletedAt: z.int().min(0).nullable() }),
   /** Drag-and-drop in PRIORITY: only this card's rank changes. */
   z.strictObject({ ...base, op: z.literal("moveTask"), taskId: IdSchema, rank: RankSchema }),
   /** A rank typed on a PRIORITY card (null = back to its position). */
@@ -109,8 +111,10 @@ export const ChangeSchema = z.discriminatedUnion("op", [
     rank: RankSchema,
     top: z.boolean().optional(),
   }),
-  /** Hard delete of ONE folder. The device sends the deletes of its tasks and sub-folders too. */
+  /** Hard delete of ONE folder (older versions). The device sends the deletes of its tasks and sub-folders too. */
   z.strictObject({ ...base, op: z.literal("deleteFolder"), folderId: IdSchema }),
+  /** SOFT delete of ONE folder (it also leaves the PRIORITY list) or restore (null). The device sends its tasks' and sub-folders' too. */
+  z.strictObject({ ...base, op: z.literal("setFolderDeleted"), folderId: IdSchema, deletedAt: z.int().min(0).nullable() }),
   /** Put a task in a folder (null = top level) at `folderRank` in the TASKS tab, in the recent area if `folderTop`. */
   z.strictObject({
     ...base,

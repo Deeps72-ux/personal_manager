@@ -2956,3 +2956,34 @@ textarea {
   gap: 0.4rem;
   overflow-wrap: anywhere;
 }
+
+/* ───────────── Deleted task (window opened from a log) ───────────── */
+.deleted-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  max-width: 980px;
+  width: calc(100% - 32px);
+  margin: 0.6rem auto 0;
+  padding: 0.5rem 0.75rem;
+  border-radius: 12px;
+  background: var(--primary-soft);
+  color: var(--text);
+}
+
+/* ───────────── Log entry → its task ───────────── */
+.entry-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+}
+.entry-open {
+  padding: 0.1rem 0.45rem;
+  font-size: 0.8rem;
+}
+.entry-desc {
+  overflow-wrap: anywhere;
+}

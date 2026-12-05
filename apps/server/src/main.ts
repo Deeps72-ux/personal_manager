@@ -12,7 +12,7 @@ const container = buildContainer(config);
 const runCleanup = () =>
   container.useCases.cleanup
     .execute()
-    .then((r) => r.changeLogRows + r.sessions > 0 && console.log("cleanup:", r))
+    .then((r) => r.changeLogRows + r.sessions + r.orphanTasks + r.orphanFolders > 0 && console.log("cleanup:", r))
     .catch((err) => console.error("cleanup failed:", err));
 void runCleanup();
 const cleanupTimer = setInterval(runCleanup, config.cleanupIntervalMs);

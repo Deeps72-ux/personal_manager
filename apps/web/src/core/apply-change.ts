@@ -14,9 +14,12 @@ export async function applyChangeLocally(tx: LocalTx, change: Change): Promise<v
       await tx.putTask(change.task);
       if (change.rank !== null && change.rank !== undefined) await tx.putPlacement({ taskId: change.task.id, rank: change.rank });
       return;
-    case "addTaskToList":
-      if (await tx.getTask(change.taskId)) await tx.putPlacement({ taskId: change.taskId, rank: change.rank });
+    case "addTaskToList": {
+      const task = await tx.getTask(change.taskId);
+      // A deleted card never goes on the list (same rule as the server).
+      if (task && task.deletedAt == null) await tx.putPlacement({ taskId: change.taskId, rank: change.rank });
       return;
+    }
     case "removeFromList":
       await tx.deletePlacement(change.taskId);
       return;
@@ -57,6 +60,18 @@ export async function applyChangeLocally(tx: LocalTx, change: Change): Promise<v
       await tx.deletePlacement(change.taskId);
       await tx.deleteTask(change.taskId);
       return;
+    case "setTaskDeleted": {
+      const task = await tx.getTask(change.taskId);
+      if (!task) return;
+      if (change.deletedAt !== null) {
+        await tx.deletePlacement(change.taskId); // it leaves the PRIORITY list and the queue
+        if (task.deletedAt == null) await tx.putTask({ ...task, deletedAt: change.deletedAt });
+      } else if (task.deletedAt != null) {
+        const { deletedAt: _, ...rest } = task;
+        await tx.putTask(rest);
+      }
+      return;
+    }
     case "createLog": {
       const purged = await tx.getPurgedBefore();
       if (!purged || change.entry.day >= purged) await tx.putLog(change.entry);
@@ -122,7 +137,7 @@ export async function applyChangeLocally(tx: LocalTx, change: Change): Promise<v
     }
     case "dequeueTask": {
       const p = await tx.getPlacement(change.taskId);
-      if (p) await tx.putPlacement({ ...p, rank: change.rank, queuedAt: null });
+      if (p && (await tx.getTask(change.taskId))?.deletedAt == null) await tx.putPlacement({ ...p, rank: change.rank, queuedAt: null });
       return;
     }
     case "recordPriority":
@@ -153,6 +168,18 @@ export async function applyChangeLocally(tx: LocalTx, change: Change): Promise<v
     case "deleteFolder":
       await tx.deleteFolder(change.folderId);
       return;
+    case "setFolderDeleted": {
+      const f = await tx.getFolder(change.folderId);
+      if (!f) return;
+      if (change.deletedAt !== null) {
+        // Off the PRIORITY list too (same as the server).
+        await tx.putFolder({ ...f, deletedAt: f.deletedAt ?? change.deletedAt, ...(f.listRank != null ? { listRank: null, listUserRank: null } : {}) });
+      } else if (f.deletedAt != null) {
+        const { deletedAt: _, ...rest } = f;
+        await tx.putFolder(rest);
+      }
+      return;
+    }
     case "setTaskFolder": {
       const task = await tx.getTask(change.taskId);
       if (task) {

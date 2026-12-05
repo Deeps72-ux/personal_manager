@@ -26,7 +26,10 @@ export interface LocalTx {
   getTask(id: string): Promise<Task | undefined>;
   putTask(task: Task): Promise<void>;
   deleteTask(id: string): Promise<void>;
+  /** LIVE tasks only: soft-deleted ones are left out. */
   listTasks(): Promise<Task[]>;
+  /** Every task, soft-deleted ones included. */
+  listAllTasks(): Promise<Task[]>;
 
   getPlacement(taskId: string): Promise<Placement | undefined>;
   putPlacement(p: Placement): Promise<void>;
@@ -36,7 +39,10 @@ export interface LocalTx {
   getFolder(id: string): Promise<Folder | undefined>;
   putFolder(folder: Folder): Promise<void>;
   deleteFolder(id: string): Promise<void>;
+  /** LIVE folders only: soft-deleted ones are left out. */
   listFolders(): Promise<Folder[]>;
+  /** Every folder, soft-deleted ones included. */
+  listAllFolders(): Promise<Folder[]>;
 
   getLog(id: string): Promise<LogEntry | undefined>;
   putLog(entry: LogEntry): Promise<void>;
@@ -82,9 +88,15 @@ export interface LocalStore {
   /** Run `fn` atomically; listeners are notified after it commits. */
   write<T>(fn: (tx: LocalTx) => Promise<T>): Promise<T>;
 
+  /** LIVE tasks only (soft-deleted ones left out). */
   listTasks(): Promise<Task[]>;
+  /** Every task, soft-deleted ones included (logs link to those too). */
+  listAllTasks(): Promise<Task[]>;
   listPlacements(): Promise<Placement[]>;
+  /** LIVE folders only (soft-deleted ones left out). */
   listFolders(): Promise<Folder[]>;
+  /** Every folder, soft-deleted ones included. */
+  listAllFolders(): Promise<Folder[]>;
   listLogsForDay(day: Day): Promise<LogEntry[]>;
   getLog(id: string): Promise<LogEntry | undefined>;
   /** Inclusive range, sorted by day. */

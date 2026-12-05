@@ -15,6 +15,8 @@ export interface UserRecord {
   purgedBefore: Day | null;
   /** Start of the one shared TIMER (epoch ms), null until a device sets it. */
   timerStart?: number | null;
+  /** Last monthly clean-up of orphaned deleted tasks (epoch ms), null = never. */
+  orphansCleanedAt?: number | null;
 }
 
 export interface UserRepository {
@@ -25,6 +27,9 @@ export interface UserRepository {
   setPurgedBefore(userId: string, day: Day): Promise<void>;
   /** timer_start = max(timer_start, startMs): the latest restart wins, in any arrival order. */
   raiseTimerStart(userId: string, startMs: number): Promise<void>;
+  /** Users whose orphan clean-up last ran before `before` (or never). Housekeeping only. */
+  listOrphanCleanupDue(before: number): Promise<string[]>;
+  setOrphansCleanedAt(userId: string, ms: number): Promise<void>;
 }
 
 export interface SessionRecord {
@@ -56,6 +61,10 @@ export interface TaskRepository {
   setFollow(userId: string, id: string, follow: FlowFollow | null): Promise<void>;
   /** Sync or async. */
   setMode(userId: string, id: string, mode: TaskMode): Promise<void>;
+  /** Soft-deleted at (epoch ms), null = restored. */
+  setDeletedAt(userId: string, id: string, deletedAt: number | null): Promise<void>;
+  /** Every soft-deleted task. */
+  listDeleted(userId: string): Promise<Task[]>;
   delete(userId: string, id: string): Promise<void>;
 }
 
@@ -72,6 +81,8 @@ export interface FolderRepository {
   setListUserRank(userId: string, id: string, userRank: number | null): Promise<void>;
   /** Erase every rank typed on folder blocks; returns the folder ids that had one. */
   clearListUserRanks(userId: string): Promise<string[]>;
+  /** Soft-deleted at (epoch ms), null = restored. */
+  setDeletedAt(userId: string, id: string, deletedAt: number | null): Promise<void>;
   delete(userId: string, id: string): Promise<void>;
 }
 
@@ -103,6 +114,8 @@ export interface LogRepository {
   listTimedForDay(userId: string, day: Day): Promise<LogEntry[]>;
   /** Hard-deletes logs with day < `before` and returns their ids. */
   deleteBefore(userId: string, before: Day): Promise<string[]>;
+  /** Every task id some log links to. */
+  linkedTaskIds(userId: string): Promise<Set<string>>;
 }
 
 export interface PriorityHistoryRepository {

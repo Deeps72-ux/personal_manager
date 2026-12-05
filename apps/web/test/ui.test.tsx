@@ -172,7 +172,7 @@ describe("PWA UI", () => {
         "moveTask",
         "removeFromList",
         "removeFromList",
-        "deleteTask",
+        "setTaskDeleted",
       ]),
     );
   });
@@ -332,10 +332,10 @@ describe("PWA UI", () => {
         "createTask",
         "setTaskFolder",
         "renameFolder",
-        "deleteTask",
-        "deleteTask",
-        "deleteFolder",
-        "deleteFolder",
+        "setTaskDeleted",
+        "setTaskDeleted",
+        "setFolderDeleted",
+        "setFolderDeleted",
       ]),
     );
   });

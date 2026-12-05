@@ -95,7 +95,9 @@ export const changeHandlers: ChangeHandlers = {
   },
 
   async addTaskToList(repos, { userId, nowMs }, { taskId, rank }) {
-    if (!(await repos.tasks.get(userId, taskId))) return missingTask(repos, userId, taskId);
+    const task = await repos.tasks.get(userId, taskId);
+    if (!task) return missingTask(repos, userId, taskId);
+    if (task.deletedAt != null) return ignored("deleted"); // a deleted card never goes on the list
     if (await repos.placements.get(userId, taskId)) {
       await repos.placements.setRank(userId, taskId, rank);
       await repos.placements.setQueuedAt(userId, taskId, null);
@@ -165,6 +167,23 @@ export const changeHandlers: ChangeHandlers = {
     await repos.tasks.delete(userId, taskId); // HARD delete; logs untouched
     await repos.changeLog.append(userId, "placements", taskId, "delete", nowMs);
     await repos.changeLog.append(userId, "tasks", taskId, "delete", nowMs);
+    return applied;
+  },
+
+  async setTaskDeleted(repos, { userId, nowMs }, { taskId, deletedAt }) {
+    const task = await repos.tasks.get(userId, taskId);
+    if (!task) return missingTask(repos, userId, taskId);
+    if (deletedAt !== null) {
+      if (task.deletedAt == null) await repos.tasks.setDeletedAt(userId, taskId, deletedAt); // the first delete's time stays
+      // Like a hard delete, it leaves the PRIORITY list and the queue.
+      if (await repos.placements.get(userId, taskId)) {
+        await repos.placements.delete(userId, taskId);
+        await repos.changeLog.append(userId, "placements", taskId, "delete", nowMs);
+      }
+    } else if (task.deletedAt != null) {
+      await repos.tasks.setDeletedAt(userId, taskId, null);
+    }
+    await repos.changeLog.append(userId, "tasks", taskId, "upsert", nowMs);
     return applied;
   },
 
@@ -309,6 +328,7 @@ export const changeHandlers: ChangeHandlers = {
   async dequeueTask(repos, { userId, nowMs }, { taskId, rank }) {
     const p = await repos.placements.get(userId, taskId);
     if (!p) return missingTask(repos, userId, taskId);
+    if ((await repos.tasks.get(userId, taskId))?.deletedAt != null) return ignored("deleted");
     await repos.placements.setRank(userId, taskId, rank);
     await repos.placements.setQueuedAt(userId, taskId, null);
     await repos.changeLog.append(userId, "placements", taskId, "upsert", nowMs);
@@ -363,6 +383,19 @@ export const changeHandlers: ChangeHandlers = {
     // Anything added inside it meanwhile on another device shows at the top level.
     await repos.folders.delete(userId, folderId);
     await repos.changeLog.append(userId, "folders", folderId, "delete", nowMs);
+    return applied;
+  },
+
+  async setFolderDeleted(repos, { userId, nowMs }, { folderId, deletedAt }) {
+    const folder = await repos.folders.get(userId, folderId);
+    if (!folder) return missingFolder(repos, userId, folderId);
+    if (deletedAt !== null) {
+      if (folder.deletedAt == null) await repos.folders.setDeletedAt(userId, folderId, deletedAt);
+      if (folder.listRank != null) await repos.folders.setListRank(userId, folderId, null); // off the PRIORITY list
+    } else if (folder.deletedAt != null) {
+      await repos.folders.setDeletedAt(userId, folderId, null);
+    }
+    await repos.changeLog.append(userId, "folders", folderId, "upsert", nowMs);
     return applied;
   },
 

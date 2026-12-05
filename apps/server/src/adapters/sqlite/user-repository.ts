@@ -9,6 +9,7 @@ const toUser = (r: Row): UserRecord => ({
   passwordHash: r.password_hash as string,
   purgedBefore: (r.purged_before as string | null) ?? null,
   timerStart: r.timer_start === null || r.timer_start === undefined ? null : Number(r.timer_start),
+  orphansCleanedAt: r.orphans_cleaned_at === null || r.orphans_cleaned_at === undefined ? null : Number(r.orphans_cleaned_at),
 });
 
 export class SqliteUserRepository implements UserRepository {
@@ -43,6 +44,17 @@ export class SqliteUserRepository implements UserRepository {
     this.db
       .prepare("UPDATE users SET timer_start = MAX(COALESCE(timer_start, 0), ?) WHERE id = ?")
       .run(startMs, userId);
+  }
+
+  async listOrphanCleanupDue(before: number) {
+    const rows = this.db
+      .prepare("SELECT id FROM users WHERE orphans_cleaned_at IS NULL OR orphans_cleaned_at < ? ORDER BY id")
+      .all(before) as Row[];
+    return rows.map((r) => r.id as string);
+  }
+
+  async setOrphansCleanedAt(userId: string, ms: number) {
+    this.db.prepare("UPDATE users SET orphans_cleaned_at = ? WHERE id = ?").run(ms, userId);
   }
 
   async setPurgedBefore(userId: string, day: string) {

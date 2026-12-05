@@ -46,6 +46,7 @@ class Db extends Dexie {
 const SYNCED = ["tasks", "placements", "folders", "logs", "history", "slots", "hidden"] as const;
 const TIMER_KEY = "timerStartedAt";
 const TIMER_PROVISIONAL_KEY = "timerProvisional";
+const live = <T extends { deletedAt?: number | null | undefined }>(rows: T[]): T[] => rows.filter((r) => r.deletedAt == null);
 const byAtThenId = (a: PrioritySnapshot, b: PrioritySnapshot) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 export class DexieStore implements LocalStore, SessionStore {
@@ -75,7 +76,8 @@ export class DexieStore implements LocalStore, SessionStore {
       getTask: (id) => db.tasks.get(id),
       putTask: async (t) => void (await db.tasks.put(t)),
       deleteTask: (id) => db.tasks.delete(id),
-      listTasks: () => db.tasks.toArray(),
+      listTasks: async () => live(await db.tasks.toArray()),
+      listAllTasks: () => db.tasks.toArray(),
       getPlacement: (id) => db.placements.get(id),
       putPlacement: async (p) => void (await db.placements.put(p)),
       deletePlacement: (id) => db.placements.delete(id),
@@ -83,7 +85,8 @@ export class DexieStore implements LocalStore, SessionStore {
       getFolder: (id) => db.folders.get(id),
       putFolder: async (f) => void (await db.folders.put(f)),
       deleteFolder: (id) => db.folders.delete(id),
-      listFolders: () => db.folders.toArray(),
+      listFolders: async () => live(await db.folders.toArray()),
+      listAllFolders: () => db.folders.toArray(),
       getLog: (id) => db.logs.get(id),
       putLog: async (l) => void (await db.logs.put(l)),
       deleteLog: (id) => db.logs.delete(id),
@@ -116,13 +119,19 @@ export class DexieStore implements LocalStore, SessionStore {
     };
   }
 
-  listTasks() {
+  async listTasks() {
+    return live(await this.db.tasks.toArray());
+  }
+  listAllTasks() {
     return this.db.tasks.toArray();
   }
   listPlacements() {
     return this.db.placements.toArray();
   }
-  listFolders() {
+  async listFolders() {
+    return live(await this.db.folders.toArray());
+  }
+  listAllFolders() {
     return this.db.folders.toArray();
   }
   listLogsForDay(day: Day) {

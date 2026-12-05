@@ -16,6 +16,7 @@ const toTask = (r: Row): Task => ({
   // Left out when not set, so devices on an older version still accept the row.
   ...(typeof r.mode === "string" ? { mode: r.mode as TaskMode } : {}),
   ...(typeof r.reason_log_id === "string" ? { reasonLogId: r.reason_log_id } : {}),
+  ...(r.deleted_at === null || r.deleted_at === undefined ? {} : { deletedAt: Number(r.deleted_at) }),
 });
 
 /** Patch field → column. A whitelist: nothing else can ever reach the SQL. */
@@ -44,7 +45,7 @@ export class SqliteTaskRepository implements TaskRepository {
   async insert(userId: string, t: Task) {
     this.db
       .prepare(
-        "INSERT INTO tasks (user_id, id, title, description, due_date, folder_id, folder_rank, folder_top, flow, flow_follow, mode, reason_log_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO tasks (user_id, id, title, description, due_date, folder_id, folder_rank, folder_top, flow, flow_follow, mode, reason_log_id, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       )
       .run(
         userId,
@@ -59,7 +60,16 @@ export class SqliteTaskRepository implements TaskRepository {
         t.follow ? JSON.stringify(t.follow) : null,
         t.mode ?? null,
         t.reasonLogId ?? null,
+        t.deletedAt ?? null,
       );
+  }
+
+  async setDeletedAt(userId: string, id: string, deletedAt: number | null) {
+    this.db.prepare("UPDATE tasks SET deleted_at = ? WHERE user_id = ? AND id = ?").run(deletedAt, userId, id);
+  }
+
+  async listDeleted(userId: string) {
+    return (this.db.prepare("SELECT * FROM tasks WHERE user_id = ? AND deleted_at IS NOT NULL ORDER BY id").all(userId) as Row[]).map(toTask);
   }
 
   async setMode(userId: string, id: string, mode: TaskMode) {

@@ -203,7 +203,9 @@ describe("FolderActions", () => {
     expect((await app.store.listTasks()).map((t) => t.title)).toEqual(["kept"]);
     expect((await app.store.listPlacements()).length).toBe(1);
     expect((await app.store.listFolders()).some((f) => f.listRank)).toBe(false); // the block went with its folder
-    expect((await app.ops()).slice(-4)).toEqual(["deleteTask", "deleteTask", "deleteFolder", "deleteFolder"]);
+    // SOFT deletes: hidden everywhere, still there for the logs that link to them.
+    expect((await app.ops()).slice(-4)).toEqual(["setTaskDeleted", "setTaskDeleted", "setFolderDeleted", "setFolderDeleted"]);
+    expect((await app.store.listAllTasks()).filter((t) => t.deletedAt != null).map((t) => t.title).sort()).toEqual(["in a", "in b"]);
   });
 
   it("a stale local move that would make a loop is refused locally too", async () => {

@@ -6,6 +6,7 @@
  *   - Chart:  the same steps drawn automatically; boxes can be dragged,
  *             Tidy puts them back; a step's sub-steps open as their own chart;
  *   - Follow: one step at a time, big, remembering where you stopped.
+ * A DELETED task (opened from a log) shows a Restore button on top.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { Flow, FlowFollow, FlowKind, FlowNode, Task } from "@pm/shared";
@@ -51,7 +52,8 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stri
  * level deeper: Back first returns to the flowchart it came from.
  */
 export function FlowPage({ taskId, from, onClose }: { taskId: string; from: string; onClose: () => void }) {
-  const tasks = useLive((s) => s.store.listTasks(), []);
+  // Deleted tasks too: a log can open the task it was made for.
+  const tasks = useLive((s) => s.store.listAllTasks(), []);
   // Linked steps open other tasks' flowcharts on top: Back returns.
   const [stack, setStack] = useState<string[]>([taskId]);
   const current = stack.at(-1)!;
@@ -130,11 +132,34 @@ export function FlowPage({ taskId, from, onClose }: { taskId: string; from: stri
           </button>
         )}
       </header>
+      {task?.deletedAt != null && <DeletedBanner task={task} />}
       {task ? (
         <FlowEditor key={task.id} task={task} tasks={tasks} onOpenTask={openTask} />
       ) : (
-        <p className="empty">That task was deleted.</p>
+        <p className="empty">That task was deleted for good.</p>
       )}
+    </div>
+  );
+}
+
+/** A deleted task: say so, and offer to bring it back. */
+function DeletedBanner({ task }: { task: Task }) {
+  const { tasks } = useServices();
+  const [busy, setBusy] = useState(false);
+  const when = new Date(task.deletedAt!).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  return (
+    <div className="deleted-banner" role="status">
+      <span>This task was deleted ({when}).</span>
+      <button
+        className="primary small"
+        disabled={busy}
+        onClick={() => {
+          setBusy(true);
+          void tasks.restore(task.id).finally(() => setBusy(false));
+        }}
+      >
+        Restore
+      </button>
     </div>
   );
 }
@@ -213,7 +238,11 @@ function FlowEditor({ task, tasks, onOpenTask }: { task: Task; tasks: Task[]; on
     change(insertNode(draft, ref, n));
     setFocusId(n.id);
   };
-  const others = useMemo(() => tasks.filter((t) => t.id !== task.id).sort((a, b) => a.title.localeCompare(b.title)), [tasks, task.id]);
+  // Steps can link to live tasks only (deleted ones are here just so links to them still show their title).
+  const others = useMemo(
+    () => tasks.filter((t) => t.id !== task.id && t.deletedAt == null).sort((a, b) => a.title.localeCompare(b.title)),
+    [tasks, task.id],
+  );
   const titleOf = (id: string) => tasks.find((t) => t.id === id)?.title ?? null;
   const editTools = (
     <div className="flow-tools">

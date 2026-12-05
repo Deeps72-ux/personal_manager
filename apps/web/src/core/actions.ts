@@ -114,12 +114,14 @@ async function createLogMerged(tx: LocalTx, entry: LogEntry): Promise<LogEntry> 
   await dropReminders(tx, absorbed.map((l) => l.id));
   const first = [entry, ...absorbed].sort((a, b) => a.startMs! - b.startMs!)[0]!;
   const reason = entry.reason ?? absorbed.find((l) => l.reason)?.reason;
+  const taskIds = [...new Set([entry, ...absorbed].flatMap((l) => l.taskIds ?? []))];
   const merged: LogEntry = {
     ...entry,
     taskTitle: first.taskTitle,
     startMs: start,
     seconds: Math.floor((end - start) / 1000),
     ...(reason ? { reason } : {}),
+    ...(taskIds.length > 0 ? { taskIds } : {}),
   };
   await record(tx, { op: "createLog", entry: merged });
   return merged;
@@ -196,15 +198,55 @@ export class TaskActions {
   }
 
   /**
-   * Hard delete (also how a task leaves the WAITING QUEUE). Past log entries
-   * keep their copied title and are untouched.
+   * SOFT delete: the task disappears from TASKS, PRIORITY and the queue, but
+   * logs that link to it can still open it (and restore it). A REMINDER card
+   * is hard-deleted instead: no trace. Past logs are untouched either way.
    */
-  async remove(taskId: string): Promise<void> {
+  async remove(taskId: string, now = Date.now()): Promise<void> {
     await this.deps.store.write(async (tx) => {
-      await record(tx, { op: "deleteTask", taskId });
+      const task = await tx.getTask(taskId);
+      if (!task) return;
+      await removeTaskIn(tx, task, now);
     });
     this.deps.sync.requestSync();
   }
+
+  /**
+   * Bring a soft-deleted task back, at the top of its folder in TASKS (its
+   * deleted parent folders come back too, empty of anything else). It is
+   * not put back on the PRIORITY list.
+   */
+  async restore(taskId: string): Promise<void> {
+    const done = await this.deps.store.write(async (tx) => {
+      const task = await tx.getTask(taskId);
+      if (!task || task.deletedAt == null) return false;
+      await restoreTaskIn(tx, task);
+      return true;
+    });
+    if (done) this.deps.sync.requestSync();
+  }
+
+}
+
+/** Soft-delete `task` (a REMINDER card is hard-deleted: no trace). */
+async function removeTaskIn(tx: LocalTx, task: Task, now: number): Promise<void> {
+  if (task.reasonLogId) await record(tx, { op: "deleteTask", taskId: task.id });
+  else if (task.deletedAt == null) await record(tx, { op: "setTaskDeleted", taskId: task.id, deletedAt: now });
+}
+
+/** Un-delete `task` and its deleted parent folders; it goes to the top of its folder in TASKS. */
+async function restoreTaskIn(tx: LocalTx, task: Task): Promise<void> {
+  const all = new Map((await tx.listAllFolders()).map((f) => [f.id, f]));
+  const seen = new Set<string>();
+  for (let id = task.folderId ?? null; id && !seen.has(id); id = all.get(id)?.parentId ?? null) {
+    seen.add(id);
+    const f = all.get(id);
+    if (f?.deletedAt != null) await record(tx, { op: "setFolderDeleted", folderId: f.id, deletedAt: null });
+  }
+  await record(tx, { op: "setTaskDeleted", taskId: task.id, deletedAt: null });
+  const tree = await treeIn(tx);
+  const folderId = task.folderId && tree.has(task.folderId) ? task.folderId : null;
+  await record(tx, { op: "setTaskFolder", taskId: task.id, folderId, folderRank: rankFor(tree, folderId, "task", task.id, TOP), folderTop: true });
 }
 
 // ───────────── FLOWCHARTS ─────────────
@@ -329,17 +371,17 @@ export class FolderActions {
   }
 
   /**
-   * Hard delete of the folder, its sub-folders and EVERY task inside them
+   * SOFT delete of the folder, its sub-folders and EVERY task inside them
    * (each task removed exactly like TASKS ✕: it leaves priority and the
-   * queue; past logs are untouched).
+   * queue, logs can still open it; reminder cards are hard-deleted).
    */
-  async remove(folderId: string): Promise<void> {
+  async remove(folderId: string, now = Date.now()): Promise<void> {
     const removed = await this.deps.store.write(async (tx) => {
       const tree = await treeIn(tx);
       if (!tree.has(folderId)) return false;
       const folders = [tree.get(folderId)!, ...tree.descendants(folderId)];
-      for (const f of folders) for (const t of tree.tasks(f.id)) await record(tx, { op: "deleteTask", taskId: t.id });
-      for (const f of folders.reverse()) await record(tx, { op: "deleteFolder", folderId: f.id });
+      for (const f of folders) for (const t of tree.tasks(f.id)) await removeTaskIn(tx, t, now);
+      for (const f of folders.reverse()) await record(tx, { op: "setFolderDeleted", folderId: f.id, deletedAt: now });
       return true;
     });
     if (removed) this.deps.sync.requestSync();
@@ -981,11 +1023,24 @@ export class SlotActions {
 
 // ───────────── LOG ─────────────
 
-/** How an activity is logged: the title of its task and the task's mode right now (frozen on the log). */
+/**
+ * How an activity is logged: the title of its task, the task's mode and
+ * description right now (frozen on the log), and the task(s) it links to.
+ */
 interface LoggedAs {
   title: string;
   mode: TaskMode;
+  taskIds: string[];
+  description: string | null;
 }
+
+/** What a log of `tasks` (the same title) records: mode and description of the first, links to all. */
+const loggedAs = (title: string, tasks: readonly Task[]): LoggedAs => ({
+  title,
+  mode: modeOf(tasks[0]),
+  taskIds: tasks.map((t) => t.id),
+  description: tasks[0]?.description ?? null,
+});
 
 /** The folder called `name` (ignoring case) in `parentId`, made at its top if there is none. */
 async function folderNamed(tx: LocalTx, name: string, parentId: FolderId): Promise<string> {
@@ -1022,16 +1077,28 @@ async function addOnTop(tx: LocalTx, taskIds: readonly string[]): Promise<void> 
  * row of its own, not confirmed). A "/" names folders: "journey/metro_travel"
  * finds or makes the folder "journey" (any depth, names ignoring case) and
  * the task "metro_travel" in it; that is the title logged. An activity that
- * is exactly an existing task's title is that task.
+ * is exactly an existing task's title is that task (every task with that
+ * title, in any folder: the log links to all of them).
+ *
+ * LINKS: the log links to its task(s) by id. Reminder cards are never
+ * linked. When only a DELETED task has that title, the log links to it and
+ * it stays deleted (no new task is made).
  */
 async function tasksForActivities(tx: LocalTx, activities: readonly string[]): Promise<Map<string, LoggedAs>> {
   const out = new Map<string, LoggedAs>();
   const made: string[] = [];
+  const linkable = (t: Task) => !t.reasonLogId;
   for (const activity of activities) {
     if (out.has(activity)) continue;
-    const exact = (await tx.listTasks()).find((t) => activityKey(t.title) === activityKey(activity));
-    if (exact) {
-      out.set(activity, { title: activity, mode: modeOf(exact) });
+    const key = activityKey(activity);
+    const exact = (await tx.listTasks()).filter((t) => activityKey(t.title) === key);
+    if (exact.length > 0) {
+      out.set(activity, loggedAs(activity, exact.filter(linkable)));
+      continue;
+    }
+    const deleted = (await tx.listAllTasks()).filter((t) => t.deletedAt != null && linkable(t) && activityKey(t.title) === key);
+    if (deleted.length > 0) {
+      out.set(activity, loggedAs(activity, deleted));
       continue;
     }
     const parts = activity.split("/").map((p) => p.trim()).filter(Boolean);
@@ -1040,21 +1107,37 @@ async function tasksForActivities(tx: LocalTx, activities: readonly string[]): P
     for (const name of parts.slice(0, -1)) folderId = await folderNamed(tx, name, folderId);
     const found = (await treeIn(tx)).tasks(folderId).find((t) => activityKey(t.title) === activityKey(title));
     if (found) {
-      out.set(activity, { title: found.title, mode: modeOf(found) });
+      out.set(activity, loggedAs(found.title, linkable(found) ? [found] : []));
+      continue;
+    }
+    const gone = (await tx.listAllTasks()).find(
+      (t) => t.deletedAt != null && linkable(t) && (t.folderId ?? null) === folderId && activityKey(t.title) === activityKey(title),
+    );
+    if (gone) {
+      out.set(activity, loggedAs(gone.title, [gone]));
       continue;
     }
     const task = await createTaskIn(tx, { title }, folderId);
     made.push(task.id);
-    out.set(activity, { title: task.title, mode: modeOf(task) });
+    out.set(activity, loggedAs(task.title, [task]));
   }
   await addOnTop(tx, made);
   return out;
 }
 
-/** The log fields that follow from its task: the title logged, and the mode (only written when async). */
-const loggedFields = (as: LoggedAs | undefined, activity: string): Pick<LogEntry, "taskTitle"> & Partial<Pick<LogEntry, "mode">> => ({
+/**
+ * The log fields that follow from its task: the title logged, the mode (only
+ * written when async), the links to its task(s) and a frozen copy of the
+ * description (only written when there are any).
+ */
+const loggedFields = (
+  as: LoggedAs | undefined,
+  activity: string,
+): Pick<LogEntry, "taskTitle"> & Partial<Pick<LogEntry, "mode" | "taskIds" | "taskDescription">> => ({
   taskTitle: (as?.title ?? activity).slice(0, LIMITS.titleMax),
   ...(as?.mode === "async" ? { mode: "async" as const } : {}),
+  ...(as && as.taskIds.length > 0 ? { taskIds: as.taskIds } : {}),
+  ...(as?.description ? { taskDescription: as.description } : {}),
 });
 
 /** "Reason: metro_travel · Sat 5 Dec 10:00–10:30" */

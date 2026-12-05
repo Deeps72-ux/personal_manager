@@ -40,6 +40,8 @@ export const REASON_MAX = 1000;
 export const ReasonSchema = z.string().trim().min(1, "type a reason").max(REASON_MAX);
 const Description = z.string().max(LIMITS.descriptionMax).nullable();
 
+const EpochMs = z.int().min(0).max(2 ** 48 - 1);
+
 /**
  * `folderId` / `folderRank`: where the task sits in the TASKS tab (a folder,
  * null = top level) and its manual order there. `folderTop`: it sits in the
@@ -53,6 +55,9 @@ const Description = z.string().max(LIMITS.descriptionMax).nullable();
  * `mode`: sync or async (see TaskModeSchema). Missing/null = sync.
  * `reasonLogId`: this card is a REMINDER to give the reason for the
  * deviation of that log; it goes away once the reason is saved.
+ * `deletedAt`: SOFT-DELETED then (epoch ms): hidden everywhere, still
+ * reachable from the logs that link to it, and restorable. Missing/null =
+ * live.
  */
 export const TaskSchema = z.strictObject({
   id: IdSchema,
@@ -66,6 +71,7 @@ export const TaskSchema = z.strictObject({
   follow: FlowFollowSchema.nullish(),
   mode: TaskModeSchema.nullish(),
   reasonLogId: IdSchema.nullish(),
+  deletedAt: EpochMs.nullish(),
 });
 export type Task = z.infer<typeof TaskSchema>;
 
@@ -84,6 +90,7 @@ export type Task = z.infer<typeof TaskSchema>;
  * on the block (ties allowed); missing/null = its position. While a folder
  * is on the list, nothing inside it is shown on the list separately.
  * `priority`: a rank older versions gave from the TASKS tab; ignored.
+ * `deletedAt`: SOFT-DELETED then (epoch ms); missing/null = live.
  */
 export const FolderSchema = z.strictObject({
   id: IdSchema,
@@ -94,10 +101,9 @@ export const FolderSchema = z.strictObject({
   priority: z.int().min(1).max(MAX_PRIORITY_RANK).nullish(),
   listRank: RankSchema.nullish(),
   listUserRank: z.int().min(1).max(MAX_PRIORITY_RANK).nullish(),
+  deletedAt: EpochMs.nullish(),
 });
 export type Folder = z.infer<typeof FolderSchema>;
-
-const EpochMs = z.int().min(0).max(2 ** 48 - 1);
 
 /**
  * Where a task sits in the PRIORITY list (separate from Task: SRP). A task
@@ -133,8 +139,11 @@ export const LogSourceSchema = z.enum(["timer", "manual"]);
 export type LogSource = z.infer<typeof LogSourceSchema>;
 
 /**
- * One LOG row. Holds a COPY of the task title, not a task id: deleting or
- * renaming a task never touches past logs.
+ * One LOG row. Holds a COPY of the task title (and description), frozen
+ * when logged: deleting or renaming a task never touches past logs.
+ * `taskIds`: LIVE links to the task(s) it was logged for (two tasks with the
+ * same title: both), so the log can open them even after a rename or a
+ * (soft) delete. Missing/null = an older log: not linked.
  *
  * `startMs` + `seconds` place the log on the clock: it covers
  * [startMs, startMs + seconds·1000). Logs from older versions have no
@@ -160,6 +169,8 @@ export const LogEntrySchema = z.strictObject({
   source: LogSourceSchema.nullish(),
   mode: TaskModeSchema.nullish(),
   reason: ReasonSchema.nullish(),
+  taskIds: z.array(IdSchema).max(50).nullish(),
+  taskDescription: z.string().max(LIMITS.descriptionMax).nullish(),
 });
 export type LogEntry = z.infer<typeof LogEntrySchema>;
 
