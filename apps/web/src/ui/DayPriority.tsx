@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useContext, useEffect, useMemo, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { activityKey, dayBounds, type Day, type Folder, type PlanList, type PrioritySlot, type PrioritySnapshot, type Task } from "@pm/shared";
-import { periodList, periodsForDay, priorityPeriods, type DayPeriod, type PeriodKind, type PriorityPeriod } from "../core/periods.ts";
+import { periodList, periodsForDay, priorityPeriods, type DayPeriod, type PriorityPeriod } from "../core/periods.ts";
 import { pad2 } from "../core/views.ts";
 import { useActivityHue } from "./colors.ts";
+import { FlowOpener, useDoubleTap } from "./flow-opener.tsx";
 import { FolderIcon, XIcon } from "./icons.tsx";
 import { ScheduleDialog, type ScheduleStart } from "./ScheduleView.tsx";
 import { useLive, useServices } from "./services.tsx";
@@ -14,29 +15,26 @@ const clock = (t: number) => {
 /** 24:00 for the end of the day, like logs. */
 const endClock = (t: number, dayEnd: number) => (t >= dayEnd ? "24:00" : clock(t));
 
-const KIND_LABEL: Record<PeriodKind, string> = {
-  confirm: "✓ Confirmed",
-  slot: "Scheduled list",
-  back: "Back after a scheduled list",
-  scheduled: "Scheduled",
+/** A day's lists are numbered in time order: "Priority card 1", "Priority card 2"… */
+const cardName = (n: number) => `Priority card ${n}`;
+
+/** Enter or Space opens, like a button. */
+const keyOpen = (open: () => void) => (e: KeyboardEvent) => {
+  if (e.key !== "Enter" && e.key !== " ") return;
+  e.preventDefault();
+  open();
 };
 
 const longWhen = (t: number) =>
   `${new Date(t).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })} ${clock(t)}`;
 
-/** "#1 A, B" (all tied first tasks) + how many more. */
-function topLine(p: PriorityPeriod): string {
-  const best = Math.min(...p.ranks);
-  const top = p.titles.filter((_, i) => p.ranks[i] === best);
-  const more = p.titles.length - top.length;
-  return `#${best} ${top.join(", ")}${more > 0 ? ` · +${more} more` : ""}`;
-}
-
 /**
  * A day's PRIORITY LISTS, shown like its logs: a 24-hour bar with a block
- * per list in force, and a row per list. Today also shows the slots still to
- * come, a future day its scheduled slots. Tap one to see the whole ranked
- * list, restore it as the current list, or schedule it again.
+ * per list in force, and a CARD per list: its time range and "Priority card
+ * N" (numbered per day, in time order). Today also shows the slots still to
+ * come, a future day its scheduled slots (tagged "Scheduled"). Double-click
+ * (double-tap) one to see the whole ranked list, restore it as the current
+ * list, or schedule it again; a scheduled one opens its schedule.
  */
 export function DayPriority({ day }: { day: Day }) {
   const data = useLive(
@@ -44,13 +42,14 @@ export function DayPriority({ day }: { day: Day }) {
       history: await s.store.listHistory(),
       slots: await s.store.listSlots(),
       tasks: await s.store.listTasks(),
+      allTasks: await s.store.listAllTasks(),
       folders: await s.store.listFolders(),
     }),
     [],
   );
   const hue = useActivityHue();
   const [now, setNow] = useState(() => Date.now());
-  const [open, setOpen] = useState<PriorityPeriod | null>(null);
+  const [open, setOpen] = useState<{ period: PriorityPeriod; n: number } | null>(null);
   const [schedule, setSchedule] = useState<ScheduleStart | null>(null);
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 30_000);
@@ -65,24 +64,20 @@ export function DayPriority({ day }: { day: Day }) {
   const pct = (t: number) => `${((Math.min(Math.max(t, dayStart), dayEnd) - dayStart) / len) * 100}%`;
   const nowOnDay = now >= dayStart && now < dayEnd;
 
-  const pick = (p: PriorityPeriod) => {
-    if (p.kind === "scheduled" && p.slotId) setSchedule({ kind: "edit", slotId: p.slotId });
-    else setOpen(p);
-  };
-
-  const range = (x: DayPeriod) => {
-    if (x.period.toMs === null) return `since ${x.cutStart ? longWhen(x.period.fromMs) : clock(x.start)} – now`;
-    return `${clock(x.start)}–${endClock(x.end, dayEnd)}`;
+  /** Its time on this day: "11:00–13:00", "09:02–now" for the list in force today. */
+  const range = (x: DayPeriod) => `${clock(x.start)}–${x.period.toMs === null && nowOnDay ? "now" : endClock(x.end, dayEnd)}`;
+  const pick = (x: DayPeriod, n: number) => {
+    if (x.period.kind === "scheduled" && x.period.slotId) setSchedule({ kind: "edit", slotId: x.period.slotId });
+    else setOpen({ period: x.period, n });
   };
 
   return (
     <div className="day-priority">
       <div className="prio-bar" role="group" aria-label="Priority lists over this day's 24 hours">
-        {pieces.map((x) => (
-          <button
+        {pieces.map((x, i) => (
+          <BarBlock
             key={x.period.key}
-            type="button"
-            className={`prio-block ${x.period.kind}`}
+            kind={x.period.kind}
             style={
               {
                 left: pct(x.start),
@@ -90,8 +85,8 @@ export function DayPriority({ day }: { day: Day }) {
                 "--hue": hue(x.period.titles[0] ?? ""),
               } as CSSProperties
             }
-            aria-label={`${KIND_LABEL[x.period.kind]} ${range(x)}`}
-            onClick={() => pick(x.period)}
+            label={`${cardName(i + 1)}, ${range(x)}`}
+            onOpen={() => pick(x, i + 1)}
           />
         ))}
         {nowOnDay && <span className="prio-now" style={{ left: pct(now) }} aria-hidden="true" />}
@@ -108,19 +103,15 @@ export function DayPriority({ day }: { day: Day }) {
         <p className="empty">{dayStart > now ? "Nothing scheduled for this day." : "No priority list was in force on this day."}</p>
       ) : (
         <ul className="prio-rows" aria-label="Priority lists">
-          {pieces.map((x) => (
+          {pieces.map((x, i) => (
             <li key={x.period.key}>
-              <button type="button" className={`prio-row ${x.period.kind}`} onClick={() => pick(x.period)}>
-                <span className="prio-time">{range(x)}</span>
-                <span className="prio-main">
-                  <span className="prio-kind">
-                    <span className="swatch" style={{ "--hue": hue(x.period.titles[0] ?? "") } as CSSProperties} aria-hidden="true" />
-                    {KIND_LABEL[x.period.kind]}
-                    {x.cutEnd && x.period.toMs !== null && <span className="muted"> · goes on the next day</span>}
-                  </span>
-                  <span className="prio-top muted">{topLine(x.period)}</span>
-                </span>
-              </button>
+              <PriorityCard
+                n={i + 1}
+                range={range(x)}
+                scheduled={x.period.kind === "scheduled"}
+                hue={hue(x.period.titles[0] ?? "")}
+                onOpen={() => pick(x, i + 1)}
+              />
             </li>
           ))}
         </ul>
@@ -128,7 +119,8 @@ export function DayPriority({ day }: { day: Day }) {
 
       {open && (
         <PeriodDetail
-          period={open}
+          period={open.period}
+          name={cardName(open.n)}
           data={data}
           onClose={() => setOpen(null)}
           onSchedule={(list) => {
@@ -145,23 +137,63 @@ export function DayPriority({ day }: { day: Day }) {
 interface Data {
   history: PrioritySnapshot[];
   slots: PrioritySlot[];
+  /** Live tasks (for Restore), and every task kept, deleted ones included (for the links). */
   tasks: Task[];
+  allTasks: Task[];
   folders: Folder[];
 }
 
-/** One past list: its time, its kind, every task with its rank; restore it or schedule it again. */
+/** One list on the day: its time and "Priority card N". Double-click (double-tap) or Enter opens it. */
+function PriorityCard({ n, range, scheduled, hue, onOpen }: { n: number; range: string; scheduled: boolean; hue: number; onOpen: () => void }) {
+  const tap = useDoubleTap(onOpen);
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      className={`prio-row ${scheduled ? "scheduled" : ""}`}
+      aria-label={`${cardName(n)}, ${range}${scheduled ? ", scheduled" : ""}. Double-click to open`}
+      title="Double-click to open"
+      onKeyDown={keyOpen(onOpen)}
+      {...tap}
+    >
+      <span className="prio-time">{range}</span>
+      <span className="prio-kind">
+        <span className="swatch" style={{ "--hue": hue } as CSSProperties} aria-hidden="true" />
+        {cardName(n)}
+        {scheduled && <span className="prio-tag">Scheduled</span>}
+      </span>
+    </div>
+  );
+}
+
+/** A list's block on the 24-hour bar; double-click (double-tap) opens it like its card. */
+function BarBlock({ kind, style, label, onOpen }: { kind: string; style: CSSProperties; label: string; onOpen: () => void }) {
+  const tap = useDoubleTap(onOpen);
+  return (
+    <span role="button" tabIndex={0} className={`prio-block ${kind}`} style={style} aria-label={label} title={label} onKeyDown={keyOpen(onOpen)} {...tap} />
+  );
+}
+
+/**
+ * One past list: its time and every item with its rank; restore it or
+ * schedule it again. Each task that is still kept (live or soft-deleted)
+ * opens its task window; one gone for good shows "removed".
+ */
 function PeriodDetail({
   period: p,
+  name,
   data,
   onClose,
   onSchedule,
 }: {
   period: PriorityPeriod;
+  name: string;
   data: Data;
   onClose: () => void;
   onSchedule: (list: PlanList) => void;
 }) {
   const { priority } = useServices();
+  const openTask = useContext(FlowOpener);
   const [asking, setAsking] = useState(false);
   const [done, setDone] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -173,15 +205,16 @@ function PeriodDetail({
   }, [onClose]);
 
   const list = periodList(p, data.slots, data.tasks, data.folders);
-  const taskIds = new Set(data.tasks.map((t) => t.id));
   const folderIds = new Set(data.folders.map((f) => f.id));
-  const titles = new Set(data.tasks.map((t) => activityKey(t.title)));
+  const allById = new Map(data.allTasks.map((t) => [t.id, t]));
   const isFolder = (i: number) => !!p.folderIds?.[i];
-  const alive = (i: number) => {
-    const f = p.folderIds?.[i];
-    if (f) return folderIds.has(f);
-    const t = p.taskIds?.[i];
-    return t ? taskIds.has(t) : titles.has(activityKey(p.titles[i]!));
+  /** The task item `i` was, if it is still kept (an older list: a task with its title, live first). */
+  const taskOf = (i: number): Task | undefined => {
+    const id = p.taskIds?.[i];
+    if (id) return allById.get(id);
+    if (p.taskIds) return undefined;
+    const k = activityKey(p.titles[i]!);
+    return data.tasks.find((t) => activityKey(t.title) === k) ?? data.allTasks.find((t) => activityKey(t.title) === k);
   };
   const when =
     p.toMs === null ? `${longWhen(p.fromMs)} – now` : `${longWhen(p.fromMs)} – ${new Date(p.toMs).toDateString() === new Date(p.fromMs).toDateString() ? clock(p.toMs) : longWhen(p.toMs)}`;
@@ -201,29 +234,56 @@ function PeriodDetail({
 
   return (
     <div className="modal-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal period-modal" role="dialog" aria-modal="true" aria-label="Priority list">
+      <div className="modal period-modal" role="dialog" aria-modal="true" aria-label={name}>
         <div className="modal-head">
-          <h2>{KIND_LABEL[p.kind]}</h2>
+          <h2>{name}</h2>
           <button className="icon" aria-label="Close" onClick={onClose}>
             <XIcon />
           </button>
         </div>
         <p className="period-when">{when}</p>
         <ol className="period-list" aria-label="Ranked list">
-          {p.titles.map((t, i) => (
-            <li key={`${t}:${i}`} className={alive(i) ? "" : "gone"}>
-              <span className="period-rank">#{p.ranks[i]}</span>
-              <span className="period-title">
-                {isFolder(i) && (
-                  <span className="period-folder" aria-label="Folder">
-                    <FolderIcon />
+          {p.titles.map((t, i) => {
+            const rank = <span className="period-rank">#{p.ranks[i]}</span>;
+            if (isFolder(i)) {
+              return (
+                <li key={`${t}:${i}`}>
+                  {rank}
+                  <span className="period-title">
+                    <span className="period-folder" aria-label="Folder">
+                      <FolderIcon />
+                    </span>
+                    {t}
                   </span>
+                  {!folderIds.has(p.folderIds![i]!) && <span className="muted period-gone">deleted</span>}
+                </li>
+              );
+            }
+            const task = taskOf(i);
+            const deleted = task?.deletedAt != null;
+            return (
+              <li key={`${t}:${i}`}>
+                {rank}
+                {task && openTask ? (
+                  <button
+                    type="button"
+                    className="period-title period-link"
+                    title={deleted ? "Open the deleted task (it can be restored there)" : "Open the task"}
+                    onClick={() => {
+                      onClose();
+                      openTask(task.id);
+                    }}
+                  >
+                    {t}
+                  </button>
+                ) : (
+                  <span className="period-title">{t}</span>
                 )}
-                {t}
-              </span>
-              {!alive(i) && <span className="muted period-gone">deleted</span>}
-            </li>
-          ))}
+                {deleted && <span className="muted period-gone">deleted</span>}
+                {!task && <span className="muted period-gone">removed</span>}
+              </li>
+            );
+          })}
         </ol>
         {done ? (
           <p className="notice" role="status">

@@ -2239,8 +2239,27 @@ textarea {
   border-radius: 12px;
   color: var(--text);
 }
-.prio-row:hover {
+.prio-row {
+  cursor: pointer;
+  user-select: none;
+  touch-action: manipulation;
+}
+.prio-row:hover,
+.prio-row:focus-visible {
   border-color: var(--primary);
+}
+.prio-tag {
+  margin-left: 0.5rem;
+  padding: 0.05rem 0.45rem;
+  border: 1px dashed var(--border);
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+.prio-block {
+  cursor: pointer;
+  touch-action: manipulation;
 }
 .prio-row.scheduled {
   border-style: dashed;
@@ -2250,18 +2269,9 @@ textarea {
   font-size: 0.9rem;
   white-space: nowrap;
 }
-.prio-main {
-  display: grid;
-  gap: 0.15rem;
-  min-width: 0;
-}
 .prio-kind {
   font-weight: 600;
   font-size: 0.92rem;
-}
-.prio-top {
-  font-size: 0.85rem;
-  overflow-wrap: anywhere;
 }
 .period-when {
   margin: 0 0 0.6rem;
@@ -2283,9 +2293,22 @@ textarea {
   border-radius: 10px;
   background: var(--surface-2);
 }
-.period-list li.gone .period-title {
-  text-decoration: line-through;
-  color: var(--muted);
+.period-link {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  text-align: left;
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--border);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.period-link:hover,
+.period-link:focus-visible {
+  color: var(--primary);
+  text-decoration-color: var(--primary);
 }
 .period-rank {
   min-width: 2.4rem;

@@ -39,14 +39,20 @@ export class Cleanup {
 }
 
 /**
- * ORPHANS: soft-deleted tasks that no log links to (nothing can reach them
- * any more) are hard-deleted, with their diary notes. Then soft-deleted
+ * ORPHANS: soft-deleted tasks that nothing links to (no log, no past
+ * priority list, no scheduled list: nothing can reach them any more) are
+ * hard-deleted, with their diary notes. Then soft-deleted
  * folders that hold nothing (no task, live or deleted, no sub-folder) go
  * too, repeatedly, so an empty deleted tree disappears bottom-up. A deleted
  * folder that still holds a kept task stays: restoring the task needs it.
  */
 export async function cleanOrphans(repos: Repositories, userId: string, nowMs: number): Promise<{ tasks: number; folders: number }> {
   const linked = await repos.logs.linkedTaskIds(userId);
+  // Past priority lists link to their tasks too (Calendar → Priority opens them).
+  for (const s of await repos.priorityHistory.listAll(userId)) for (const id of s.taskIds ?? []) if (id) linked.add(id);
+  for (const slot of await repos.slots.listAll(userId)) {
+    for (const e of [...slot.list.entries, ...(slot.restore?.entries ?? [])]) if (e.taskId) linked.add(e.taskId);
+  }
   let tasks = 0;
   for (const t of await repos.tasks.listDeleted(userId)) {
     if (linked.has(t.id)) continue;

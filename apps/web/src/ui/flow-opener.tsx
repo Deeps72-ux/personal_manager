@@ -15,14 +15,23 @@ const onControl = (e: { target: EventTarget }) => e.target instanceof Element &&
  */
 export function useOpenFlow(taskId: string, enabled: boolean) {
   const open = useContext(FlowOpener);
+  return useDoubleTap(open && enabled ? () => open(taskId) : null);
+}
+
+/**
+ * Handlers that call `onOpen` on a double-click (mouse) or a double-tap
+ * (touch, pen) on the element itself (not on a button or field inside it).
+ * A drag or a scroll never counts as a tap. Null: no handlers.
+ */
+export function useDoubleTap(onOpen: (() => void) | null) {
   const last = useRef<{ at: number; x: number; y: number } | null>(null);
   const down = useRef<{ at: number; x: number; y: number } | null>(null);
-  if (!open || !enabled) return {};
+  if (!onOpen) return {};
   return {
     onDoubleClick: (e: MouseEvent) => {
       if (onControl(e)) return;
       e.preventDefault();
-      open(taskId);
+      onOpen();
     },
     onPointerDown: (e: PointerEvent) => {
       if (e.pointerType !== "mouse") down.current = { at: e.timeStamp, x: e.clientX, y: e.clientY };
@@ -40,7 +49,7 @@ export function useOpenFlow(taskId: string, enabled: boolean) {
       if (prev && e.timeStamp - prev.at < DOUBLE_TAP_MS && Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < SLOP_PX * 2) {
         last.current = null;
         e.preventDefault();
-        open(taskId);
+        onOpen();
       } else last.current = { at: e.timeStamp, x: e.clientX, y: e.clientY };
     },
   };

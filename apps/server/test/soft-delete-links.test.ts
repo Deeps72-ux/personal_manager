@@ -82,5 +82,28 @@ describe("log links and the monthly orphan clean-up", () => {
     expect(snap.upserts.tasks).toEqual([]);
     expect(snap.upserts.folders).toEqual([]);
   });
-});
 
+  it("a task named by a past priority list or a scheduled list is kept, so its link keeps working", async () => {
+    const c = testContainer();
+    const { userId } = await newUser(c);
+    const listed = task("Listed");
+    const scheduled = task("Scheduled");
+    const orphan = task("Orphan");
+    await c.useCases.push.execute(userId, [
+      ch({ op: "createTask", task: listed }),
+      ch({ op: "createTask", task: scheduled }),
+      ch({ op: "createTask", task: orphan }),
+      ch({ op: "recordPriority", snapshot: { id: uuidv7(10), at: 10, titles: ["Listed"], ranks: [1], taskIds: [listed.id], folderIds: [null], confirmed: true } }),
+      ch({
+        op: "saveSlot",
+        slot: { id: uuidv7(20), startMs: 1_000, endMs: 2_000, list: { savedAt: 20, entries: [{ taskId: scheduled.id, title: "Scheduled", rank: 1, folderId: null }] } },
+      }),
+      ch({ op: "setTaskDeleted", taskId: listed.id, deletedAt: 1 }),
+      ch({ op: "setTaskDeleted", taskId: scheduled.id, deletedAt: 1 }),
+      ch({ op: "setTaskDeleted", taskId: orphan.id, deletedAt: 1 }),
+    ]);
+    expect((await c.useCases.cleanup.execute()).orphanTasks).toBe(1);
+    const snap = await c.useCases.pull.execute(userId, 0);
+    expect(snap.upserts.tasks.map((t) => t.title).sort()).toEqual(["Listed", "Scheduled"]);
+  });
+});

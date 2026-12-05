@@ -464,12 +464,14 @@ describe("PWA UI", () => {
     await user.click(screen.getByRole("tab", { name: "Priority" }));
     const rows = within(await screen.findByRole("list", { name: "Priority lists" }));
     const items = rows.getAllByRole("button");
-    expect(items.map((b) => b.querySelector(".prio-top")!.textContent)).toEqual(["#1 A · +2 more", "#1 C · +2 more"]);
+    expect(items.map((b) => b.querySelector(".prio-kind")!.textContent)).toEqual(["Priority card 1", "Priority card 2"]);
     expect(items[0]!.querySelector(".prio-time")!.textContent).toMatch(/^00:00–/);
-    expect(items[1]!.querySelector(".prio-time")!.textContent).toMatch(/– now$/);
+    expect(items[1]!.querySelector(".prio-time")!.textContent).toMatch(/–now$/);
 
-    await user.click(items[0]!);
-    let dialog = within(screen.getByRole("dialog", { name: "Priority list" }));
+    await user.click(items[0]!); // one click opens nothing
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await user.dblClick(items[0]!);
+    let dialog = within(screen.getByRole("dialog", { name: "Priority card 1" }));
     expect(dialog.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["#1A", "#2B", "#3C"]);
     await user.click(dialog.getByRole("button", { name: "Restore as current" }));
     await user.click(dialog.getByRole("button", { name: "Restore" }));
@@ -481,8 +483,8 @@ describe("PWA UI", () => {
     await user.click(dialog.getByRole("button", { name: "Close" }));
 
     // Schedule it again: pick a date and times for that list.
-    await user.click(rows.getAllByRole("button")[1]!);
-    dialog = within(screen.getByRole("dialog", { name: "Priority list" }));
+    await user.dblClick(rows.getAllByRole("button", { name: /^Priority card 2/ })[0]!);
+    dialog = within(screen.getByRole("dialog", { name: "Priority card 2" }));
     await user.click(dialog.getByRole("button", { name: "Schedule this list again" }));
     const editor = within(screen.getByRole("dialog", { name: "Schedule this list" }));
     await user.click(editor.getByRole("button", { name: "Schedule" }));
