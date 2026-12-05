@@ -17,11 +17,22 @@ import { join, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const OUT = join(ROOT, "release");
-const run = (cmd, args) => execFileSync(cmd, args, { cwd: ROOT, stdio: "inherit" });
+const run = (cmd, args, env = {}) => execFileSync(cmd, args, { cwd: ROOT, stdio: "inherit", env: { ...process.env, ...env } });
 const npx = process.platform === "win32" ? "npx.cmd" : "npx";
 
+// The version: the git commit (+ "-dirty"). The app sends it with every request,
+// so the server portal shows which version each device runs.
+let commit = "unknown";
+try {
+  commit = execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd: ROOT }).toString().trim();
+  const dirty = execFileSync("git", ["status", "--porcelain"], { cwd: ROOT }).toString().trim();
+  if (dirty) commit += "-dirty";
+} catch {
+  // not a git checkout
+}
+
 console.log("• building the PWA");
-run(process.platform === "win32" ? "npm.cmd" : "npm", ["run", "build", "-w", "@pm/web", "--silent"]);
+run(process.platform === "win32" ? "npm.cmd" : "npm", ["run", "build", "-w", "@pm/web", "--silent"], { VITE_APP_VERSION: commit });
 
 console.log("• bundling the server");
 rmSync(OUT, { recursive: true, force: true });
@@ -45,14 +56,6 @@ cpSync(join(ROOT, "deploy/backup.mjs"), join(OUT, "backup.mjs"));
 // Thresholds the server starts app-config.json from (read next to server.mjs).
 cpSync(join(ROOT, "apps/server/src/app-config.default.json"), join(OUT, "app-config.default.json"));
 
-let commit = "unknown";
-try {
-  commit = execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd: ROOT }).toString().trim();
-  const dirty = execFileSync("git", ["status", "--porcelain"], { cwd: ROOT }).toString().trim();
-  if (dirty) commit += "-dirty";
-} catch {
-  // not a git checkout
-}
 writeFileSync(join(OUT, "VERSION"), `${commit} built ${new Date().toISOString()}\n`);
 
 for (const f of ["server.mjs", "migrations/001_init.sql", "web/index.html", "web/sw.js", "backup.mjs", "app-config.default.json"]) {

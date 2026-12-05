@@ -18,6 +18,7 @@ import { AppConfigFile } from "./adapters/config/app-config-file.ts";
 import { createHttpApp } from "./adapters/http/app.ts";
 import { OllamaPhotoReader } from "./adapters/ollama/ollama-photo-reader.ts";
 import { ReadPhoto } from "./application/photos/read-photo.ts";
+import { DeviceTracker } from "./application/devices/device-tracker.ts";
 import { RateLimiter } from "./adapters/http/rate-limiter.ts";
 import { ChangeHub } from "./adapters/realtime/change-hub.ts";
 import { openDatabase } from "./adapters/sqlite/database.ts";
@@ -41,6 +42,7 @@ export function buildContainer(config: Config, overrides: Overrides = {}) {
   const ids = new UuidV7Generator();
   const hub = new ChangeHub();
   const policy = { ttlMs: config.sessionTtlDays * DAY_MS };
+  const devices = new DeviceTracker({ uow, tokens, clock });
   const appConfig = overrides.appConfig ?? new AppConfigFile({ path: config.appConfigPath, defaultsPath: config.appConfigDefaultsPath });
 
   const useCases = {
@@ -59,6 +61,7 @@ export function buildContainer(config: Config, overrides: Overrides = {}) {
     currentCursor: () => uow.run((r) => r.changeLog.currentSeq()),
     hub,
     appConfig,
+    devices,
     authLimiter: new RateLimiter({ ...config.authRateLimit, clock }),
     sseHeartbeatMs: config.sseHeartbeatMs,
     maxBodyBytes: config.maxBodyBytes,
@@ -66,7 +69,7 @@ export function buildContainer(config: Config, overrides: Overrides = {}) {
     accessLog: config.accessLog,
   });
 
-  return { app, db, hub, uow, useCases, appConfig, close: () => db.close() };
+  return { app, db, hub, uow, useCases, appConfig, devices, tokens, clock, close: () => db.close() };
 }
 
 export type Container = ReturnType<typeof buildContainer>;

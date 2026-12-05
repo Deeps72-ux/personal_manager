@@ -19,6 +19,7 @@ export async function openSession(
     tokenHash: deps.tokens.hash(token),
     userId: user.id,
     expiresAt: deps.clock.nowMs() + deps.policy.ttlMs,
+    createdAt: deps.clock.nowMs(),
   });
   return { token, user: { id: user.id, username: user.username } };
 }

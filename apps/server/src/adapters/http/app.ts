@@ -26,6 +26,7 @@ import type { SignUp } from "../../application/auth/sign-up.ts";
 import type { PullChanges } from "../../application/sync/pull-changes.ts";
 import type { PushChanges } from "../../application/sync/push-changes.ts";
 import type { ReadPhoto } from "../../application/photos/read-photo.ts";
+import type { DeviceTracker } from "../../application/devices/device-tracker.ts";
 import type { AppConfigSource } from "../../ports/services.ts";
 import type { ChangeHub } from "../realtime/change-hub.ts";
 import type { RateLimiter } from "./rate-limiter.ts";
@@ -43,6 +44,8 @@ export interface HttpDeps {
   hub: ChangeHub;
   /** Thresholds every device uses (GET /api/config). */
   appConfig: AppConfigSource;
+  /** Remembers each device's browser, app version, syncs and errors (server portal). */
+  devices: DeviceTracker;
   authLimiter: RateLimiter;
   sseHeartbeatMs: number;
   maxBodyBytes: number;
@@ -53,6 +56,13 @@ export interface HttpDeps {
 }
 
 type Env = { Variables: { user: User; token: string } };
+
+/** The app version a device sends with every request. */
+export const VERSION_HEADER = "x-pm-version";
+
+/** How many rows a pull handed over. */
+const pulledCount = (r: { upserts: Record<string, readonly unknown[]>; deletes: Record<string, readonly unknown[]> }) =>
+  Object.values(r.upserts).reduce((n, a) => n + a.length, 0) + Object.values(r.deletes).reduce((n, a) => n + a.length, 0);
 
 const STATUS: Record<ErrorCode, 400 | 401 | 403 | 404 | 409 | 413 | 429 | 500 | 503> = {
   invalid_request: 400,
@@ -107,9 +117,21 @@ export function createHttpApp(deps: HttpDeps) {
   );
 
   app.onError((err, c) => {
-    if (err instanceof DomainError) return fail(c, err.code, err.message);
-    if (err instanceof z.ZodError) return fail(c, "invalid_request", z.prettifyError(err));
+    // A signed-in device's failed request is remembered for the server portal (not a lost session).
+    const token = (c as Context<Env>).get("token") as string | undefined;
+    const remember = (code: ErrorCode, message: string) => {
+      if (token && code !== "unauthorized") deps.devices.failed(token, `${c.req.method} ${c.req.path}: ${code}: ${message}`);
+    };
+    if (err instanceof DomainError) {
+      remember(err.code, err.message);
+      return fail(c, err.code, err.message);
+    }
+    if (err instanceof z.ZodError) {
+      remember("invalid_request", z.prettifyError(err));
+      return fail(c, "invalid_request", z.prettifyError(err));
+    }
     console.error(err);
+    remember("internal", err instanceof Error ? err.message : "unexpected server error");
     return fail(c, "internal", "unexpected server error");
   });
 
@@ -139,6 +161,7 @@ export function createHttpApp(deps: HttpDeps) {
     const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
     c.set("user", await deps.authenticate.execute(token));
     c.set("token", token);
+    deps.devices.seenRequest(token, { userAgent: c.req.header("user-agent") ?? null, appVersion: c.req.header(VERSION_HEADER) ?? null });
     await next();
   });
 
@@ -154,12 +177,16 @@ export function createHttpApp(deps: HttpDeps) {
 
   app.post("/api/sync/push", async (c) => {
     const { changes } = await body(c, PushRequestSchema);
-    return c.json(await deps.push.execute(c.get("user").id, changes));
+    const result = await deps.push.execute(c.get("user").id, changes);
+    deps.devices.synced(c.get("token"), { pushed: changes.length });
+    return c.json(result);
   });
 
   app.get("/api/sync/pull", async (c) => {
     const cursor = CursorQuery.parse(c.req.query("cursor") ?? "0");
-    return c.json(await deps.pull.execute(c.get("user").id, cursor));
+    const result = await deps.pull.execute(c.get("user").id, cursor);
+    deps.devices.synced(c.get("token"), { pulled: pulledCount(result) });
+    return c.json(result);
   });
 
   /** PHOTO → draft task cards, read by the local model. The photo is not kept. */
@@ -176,12 +203,18 @@ export function createHttpApp(deps: HttpDeps) {
    */
   app.get("/api/sync/events", async (c) => {
     const userId = c.get("user").id;
+    const token = c.get("token");
     const initial = await deps.currentCursor();
     return streamSSE(c, async (stream) => {
       const send = (cursor: number) =>
         stream.writeSSE({ event: "changed", data: JSON.stringify({ type: "changed", cursor } satisfies SyncEvent) });
       const unsubscribe = deps.hub.subscribe(userId, (cursor) => void send(cursor));
-      stream.onAbort(unsubscribe);
+      // While open, the device shows as online in the portal; signing it out there cuts the stream.
+      const offline = deps.devices.connected(token, () => stream.abort());
+      stream.onAbort(() => {
+        unsubscribe();
+        offline();
+      });
       await send(initial);
       while (!stream.aborted) {
         await stream.sleep(deps.sseHeartbeatMs);

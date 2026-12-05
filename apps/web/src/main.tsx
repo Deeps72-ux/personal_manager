@@ -23,17 +23,19 @@ import "./ui/styles.css";
 applyTheme(readTheme());
 
 const BASE_URL = ""; // same origin: the Mac server serves both the app and /api
+// The build's version (git commit, set by deploy/build-release.mjs); "dev" when run with Vite.
+const APP_VERSION: string = import.meta.env.VITE_APP_VERSION || "dev";
 
 const db = new DexieStore("personal-manager");
 const holder = new SessionHolder();
 const getToken = () => holder.current?.token ?? null;
-const api = new HttpRemoteApi({ baseUrl: BASE_URL, getToken });
+const api = new HttpRemoteApi({ baseUrl: BASE_URL, getToken, appVersion: APP_VERSION });
 
 let auth: AuthService;
 const sync = new SyncEngine({
   store: db,
   api,
-  realtime: new SseChannel({ baseUrl: BASE_URL, getToken }),
+  realtime: new SseChannel({ baseUrl: BASE_URL, getToken, appVersion: APP_VERSION }),
   onUnauthorized: () => void auth.expire(),
 });
 auth = new AuthService({ api, sessions: db, store: db, holder });

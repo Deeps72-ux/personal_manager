@@ -36,6 +36,20 @@ export interface SessionRecord {
   tokenHash: string;
   userId: string;
   expiresAt: number; // unix ms
+  /** First sign-in (unix ms); missing on sessions from older versions. */
+  createdAt?: number | null;
+}
+
+/** What the server remembers about the DEVICE behind a session (all optional: unknown until seen). */
+export interface DeviceActivity {
+  lastSeenAt: number;
+  lastSyncAt: number;
+  userAgent: string | null;
+  appVersion: string | null;
+  lastPushed: number;
+  lastPulled: number;
+  lastError: string | null;
+  lastErrorAt: number | null;
 }
 
 export interface SessionRepository {
@@ -45,6 +59,8 @@ export interface SessionRepository {
   setExpiry(tokenHash: string, expiresAt: number): Promise<void>;
   delete(tokenHash: string): Promise<void>;
   deleteExpired(nowMs: number): Promise<number>;
+  /** Update what is known about the device behind this session (only the fields given). */
+  recordDevice(tokenHash: string, activity: Partial<DeviceActivity>): Promise<void>;
 }
 
 export interface TaskRepository {

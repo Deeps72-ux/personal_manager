@@ -10,6 +10,8 @@ import type { RealtimeChannel, RealtimeStatus } from "../core/ports.ts";
 export interface SseOptions {
   baseUrl: string;
   getToken: () => string | null;
+  /** Sent with the request so the server portal can tell which version each device runs. */
+  appVersion?: string;
   fetch?: typeof fetch;
   minBackoffMs?: number;
   maxBackoffMs?: number;
@@ -44,7 +46,11 @@ export class SseChannel implements RealtimeChannel {
           const pending = ctrl;
           const connectTimer = setTimeout(() => pending.abort(), 15_000); // never hang on connect
           const res = await (this.opts.fetch ?? fetch)(`${this.opts.baseUrl}/api/sync/events`, {
-            headers: { authorization: `Bearer ${token}`, accept: "text/event-stream" },
+            headers: {
+              authorization: `Bearer ${token}`,
+              accept: "text/event-stream",
+              ...(this.opts.appVersion ? { "x-pm-version": this.opts.appVersion } : {}),
+            },
             signal: ctrl.signal,
           }).finally(() => clearTimeout(connectTimer));
           if (res.status === 401) return status("unauthorized");

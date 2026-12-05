@@ -20,6 +20,8 @@ export interface HttpApiOptions {
   /** "" in the browser (same origin); a full URL in tests. */
   baseUrl: string;
   getToken: () => string | null;
+  /** Sent with every request so the server portal can tell which version each device runs. */
+  appVersion?: string;
   timeoutMs?: number;
   fetch?: typeof fetch;
 }
@@ -63,6 +65,7 @@ export class HttpRemoteApi implements RemoteApi, PhotoReaderApi, AppConfigApi {
     timeoutMs = this.opts.timeoutMs ?? 8_000,
   ): Promise<T> {
     const headers: Record<string, string> = {};
+    if (this.opts.appVersion) headers["x-pm-version"] = this.opts.appVersion;
     if (body !== undefined) headers["content-type"] = "application/json";
     if (authed) {
       const token = this.opts.getToken();

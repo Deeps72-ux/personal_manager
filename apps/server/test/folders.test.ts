@@ -129,6 +129,16 @@ describe("migration 005", () => {
     db.exec("ALTER TABLE log_entries DROP COLUMN reason");
     db.exec("ALTER TABLE placements DROP COLUMN own_rank");
     db.exec("ALTER TABLE placements DROP COLUMN user_rank");
+    db.exec("ALTER TABLE sessions DROP COLUMN created_at");
+    db.exec("ALTER TABLE sessions DROP COLUMN last_seen_at");
+    db.exec("ALTER TABLE sessions DROP COLUMN last_sync_at");
+    db.exec("ALTER TABLE sessions DROP COLUMN user_agent");
+    db.exec("ALTER TABLE sessions DROP COLUMN app_version");
+    db.exec("ALTER TABLE sessions DROP COLUMN nickname");
+    db.exec("ALTER TABLE sessions DROP COLUMN last_pushed");
+    db.exec("ALTER TABLE sessions DROP COLUMN last_pulled");
+    db.exec("ALTER TABLE sessions DROP COLUMN last_error");
+    db.exec("ALTER TABLE sessions DROP COLUMN last_error_at");
     db.exec("ALTER TABLE priority_history DROP COLUMN modes");
     db.exec("ALTER TABLE priority_history DROP COLUMN folder_ids");
     db.exec("ALTER TABLE priority_history DROP COLUMN task_ids");
