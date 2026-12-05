@@ -20,9 +20,7 @@
   "include": [
     "src",
     "test",
-    "vite.config.ts",
-    "vite.admin.config.ts",
-    "admin"
+    "vite.config.ts"
   ],
   "references": [
     {

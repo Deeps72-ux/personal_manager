@@ -37,7 +37,7 @@ console.log("• building the PWA");
 run(process.platform === "win32" ? "npm.cmd" : "npm", ["run", "build", "-w", "@pm/web", "--silent"], { VITE_APP_VERSION: commit });
 
 console.log("• building the server portal pages");
-run(process.platform === "win32" ? "npm.cmd" : "npm", ["run", "build:admin", "-w", "@pm/web", "--silent"], { VITE_APP_VERSION: commit });
+run(process.platform === "win32" ? "npm.cmd" : "npm", ["run", "build", "-w", "@pm/admin", "--silent"], { VITE_APP_VERSION: commit });
 
 console.log("• bundling the server");
 rmSync(OUT, { recursive: true, force: true });
@@ -68,7 +68,7 @@ run(npx, [
 console.log("• copying migrations, web app, backup job");
 cpSync(join(ROOT, "apps/server/src/adapters/sqlite/migrations"), join(OUT, "migrations"), { recursive: true });
 cpSync(join(ROOT, "apps/web/dist"), join(OUT, "web"), { recursive: true });
-cpSync(join(ROOT, "apps/web/dist-admin"), join(OUT, "admin-web"), { recursive: true });
+cpSync(join(ROOT, "apps/admin/dist"), join(OUT, "admin-web"), { recursive: true });
 cpSync(join(ROOT, "deploy/backup.mjs"), join(OUT, "backup.mjs"));
 // Thresholds the server starts app-config.json from (read next to server.mjs).
 cpSync(join(ROOT, "apps/server/src/app-config.default.json"), join(OUT, "app-config.default.json"));

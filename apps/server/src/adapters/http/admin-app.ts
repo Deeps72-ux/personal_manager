@@ -35,7 +35,7 @@ export const PORTAL_HEADER = "x-pm-portal";
 export interface AdminHttpDeps {
   portal: Portal;
   loginLimiter: RateLimiter;
-  /** Built portal pages (apps/web/dist-admin); omit in development. */
+  /** Built portal pages (apps/admin/dist); omit in development. */
   webDir?: string | null;
 }
 
@@ -171,7 +171,7 @@ export function createAdminApp(deps: AdminHttpDeps) {
   app.all("/api/*", (c) => fail(c, 404, "No such portal route"));
 
   if (deps.webDir) app.get("*", staticFiles(deps.webDir));
-  else app.get("/", (c) => c.text("Server portal pages are not built (run: npm run build:admin -w @pm/web)"));
+  else app.get("/", (c) => c.text("Server portal pages are not built (run: npm run build -w @pm/admin)"));
 
   return app;
 }

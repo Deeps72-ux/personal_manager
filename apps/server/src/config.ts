@@ -27,7 +27,7 @@ const EnvSchema = z.object({
   BACKUP_DIR: z.string().optional(),
   // SERVER PORTAL: its own local port (Tailscale does not forward it). Unset: no portal.
   ADMIN_PORT: z.coerce.number().int().min(0).max(65535).optional(),
-  ADMIN_WEB_DIR: z.string().optional(), // built portal pages (apps/web/dist-admin)
+  ADMIN_WEB_DIR: z.string().optional(), // built portal pages (apps/admin/dist)
   ADMIN_IDLE_MINUTES: z.coerce.number().int().min(1).default(30),
 });
 

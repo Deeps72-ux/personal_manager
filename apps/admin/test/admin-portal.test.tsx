@@ -3,9 +3,9 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PortalMe, PortalOverview } from "@pm/shared";
-import { PortalApp } from "../src/admin/PortalApp.tsx";
-import { PortalApiError, type PortalApi } from "../src/admin/api.ts";
-import { ago, deviceName } from "../src/admin/format.ts";
+import { PortalApp } from "../src/PortalApp.tsx";
+import { PortalApiError, type PortalApi } from "../src/api.ts";
+import { ago, deviceName } from "../src/format.ts";
 
 const NOW = Date.UTC(2026, 11, 6, 12, 0);
 

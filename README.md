@@ -39,9 +39,10 @@ It also exports logs to Excel for a date range and deletes logs older than a cho
 packages/shared   types, zod schemas, sync protocol, UUIDv7, ranks, seconds parser
 apps/server       hexagonal API
   src/domain        errors (no framework imports)
-  src/ports         interfaces: repositories, unit of work, clock, hasher, tokens, notifier
+  src/ports         interfaces: repositories, unit of work, clock, hasher, tokens, notifier, portal
+                    (test/architecture.test.ts fails if the core ever imports an adapter)
   src/application   use cases: SignUp/SignIn/SignOut/Authenticate, PushChanges (one handler per op), PullChanges, Cleanup
-  src/adapters      sqlite (node:sqlite + SQL migrations), crypto (Argon2id, tokens), http (Hono), realtime (SSE hub)
+  src/adapters      sqlite (node:sqlite + SQL migrations), crypto (Argon2id, tokens), http (Hono: app + server portal), realtime (SSE hub), config, system (backups, host info)
   src/container.ts  composition root: the only file that knows concrete classes
   test/             use-case tests on in-memory SQLite with a fake clock
 packages/test-server  starts the server as a separate process for tests
@@ -52,6 +53,8 @@ apps/web          offline-first React PWA, hexagonal too
   src/ui            React screens: TASKS · PRIORITY (dnd-kit) · LOG (calendar → day sheet)
   src/main.tsx      composition root
   test/             store contract (memory + IndexedDB), actions, SyncEngine vs real server, Excel, UI flows (jsdom)
+apps/admin        SERVER PORTAL pages (React, Mac only): devices, accounts, thresholds, settings, backups, portal users
+                  built to apps/admin/dist → release/admin-web, served by the server on ADMIN_PORT
 ```
 
 ## Commands
@@ -62,6 +65,7 @@ npm run check               # typecheck + all tests
 npm run dev:server          # API on 127.0.0.1:3000 (data in ./apps/server/data)
 npm run dev:web             # PWA on http://localhost:5173 (proxies /api to :3000)
 npm run build               # production PWA → apps/web/dist
+npm run dev -w @pm/admin    # server portal pages on http://127.0.0.1:5174 (set ADMIN_TARGET to the portal port)
 npm run icons               # regenerate PWA icons
 SERVER_CMD="python server.py" npx vitest run tests   # check another implementation
 ```

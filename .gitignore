@@ -1,6 +1,5 @@
 node_modules/
 dist/
-dist-admin/
 *.tsbuildinfo
 .DS_Store
 
