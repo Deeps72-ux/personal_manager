@@ -82,8 +82,9 @@ async function createLogMerged(tx: LocalTx, entry: LogEntry): Promise<LogEntry> 
     return entry;
   }
   const key = activityKey(entry.taskTitle);
+  const mode = entry.mode ?? "sync";
   const same = (await tx.listLogsForDay(entry.day)).filter(
-    (l) => l.id !== entry.id && l.startMs != null && activityKey(l.taskTitle) === key,
+    (l) => l.id !== entry.id && l.startMs != null && activityKey(l.taskTitle) === key && (l.mode ?? "sync") === mode,
   );
   let start = entry.startMs;
   let end = entry.startMs + entry.seconds * 1000;
@@ -963,6 +964,82 @@ export class SlotActions {
 
 // ───────────── LOG ─────────────
 
+/** How an activity is logged: the title of its task and the task's mode right now (frozen on the log). */
+interface LoggedAs {
+  title: string;
+  mode: TaskMode;
+}
+
+/** The folder called `name` (ignoring case) in `parentId`, made at its top if there is none. */
+async function folderNamed(tx: LocalTx, name: string, parentId: FolderId): Promise<string> {
+  const tree = await treeIn(tx);
+  const found = tree.folders(parentId).find((f) => nameKey(f.name) === nameKey(name));
+  if (found) return found.id;
+  const folder = { id: uuidv7(), name: checkName(tree, parentId, name.slice(0, LIMITS.titleMax), null), parentId, rank: rankFor(tree, parentId, "folder", null, TOP), top: true };
+  await record(tx, { op: "createFolder", folder });
+  return folder.id;
+}
+
+/** A new task at the very top of `folderId` in the TASKS tab (not on the list yet). */
+async function createTaskIn(tx: LocalTx, fields: { title: string }, folderId: FolderId): Promise<Task> {
+  const parsed = TaskSchema.safeParse({ id: uuidv7(), title: fields.title, description: null, dueDate: null });
+  if (!parsed.success || fields.title.includes(";")) throw new ValidationError(taskError(fields.title, null, null));
+  const tree = await treeIn(tx);
+  const task: Task = { ...parsed.data, folderId, folderRank: rankFor(tree, folderId, "task", null, TOP), folderTop: true };
+  await record(tx, { op: "createTask", task });
+  return task;
+}
+
+/** Put new task cards on top of the PRIORITY list (the last one first), each in a row of its own. Not confirmed. */
+async function addOnTop(tx: LocalTx, taskIds: readonly string[]): Promise<void> {
+  if (taskIds.length === 0) return;
+  const refs = taskIds.map((id): ItemRef => ({ kind: "task", id }));
+  const before = await currentRows(tx);
+  for (const r of refs) await record(tx, { op: "addTaskToList", taskId: r.id, rank: await topKey(tx) });
+  await writeRows(tx, [...[...refs].reverse().map((r) => [r]), ...without(before, ...refs)]);
+}
+
+/**
+ * The task of every logged activity. An activity that is no task yet becomes
+ * one, at the top of its folder in TASKS and on top of the PRIORITY list (a
+ * row of its own, not confirmed). A "/" names folders: "journey/metro_travel"
+ * finds or makes the folder "journey" (any depth, names ignoring case) and
+ * the task "metro_travel" in it; that is the title logged. An activity that
+ * is exactly an existing task's title is that task.
+ */
+async function tasksForActivities(tx: LocalTx, activities: readonly string[]): Promise<Map<string, LoggedAs>> {
+  const out = new Map<string, LoggedAs>();
+  const made: string[] = [];
+  for (const activity of activities) {
+    if (out.has(activity)) continue;
+    const exact = (await tx.listTasks()).find((t) => activityKey(t.title) === activityKey(activity));
+    if (exact) {
+      out.set(activity, { title: activity, mode: modeOf(exact) });
+      continue;
+    }
+    const parts = activity.split("/").map((p) => p.trim()).filter(Boolean);
+    const title = (parts.at(-1) ?? activity.trim()).slice(0, LIMITS.titleMax);
+    let folderId: FolderId = null;
+    for (const name of parts.slice(0, -1)) folderId = await folderNamed(tx, name, folderId);
+    const found = (await treeIn(tx)).tasks(folderId).find((t) => activityKey(t.title) === activityKey(title));
+    if (found) {
+      out.set(activity, { title: found.title, mode: modeOf(found) });
+      continue;
+    }
+    const task = await createTaskIn(tx, { title }, folderId);
+    made.push(task.id);
+    out.set(activity, { title: task.title, mode: modeOf(task) });
+  }
+  await addOnTop(tx, made);
+  return out;
+}
+
+/** The log fields that follow from its task: the title logged, and the mode (only written when async). */
+const loggedFields = (as: LoggedAs | undefined, activity: string): Pick<LogEntry, "taskTitle"> & Partial<Pick<LogEntry, "mode">> => ({
+  taskTitle: (as?.title ?? activity).slice(0, LIMITS.titleMax),
+  ...(as?.mode === "async" ? { mode: "async" as const } : {}),
+});
+
 export type AddLogResult = { ok: true; entry: LogEntry } | { ok: false; error: string };
 export type AddPiecesResult = { ok: true; entries: LogEntry[] } | { ok: false; error: string };
 
@@ -1023,13 +1100,14 @@ export class LogActions {
         return { ok: false, error: "That time is no longer free: try again" };
       }
     }
+    const as = await tasksForActivities(tx, pieces.map((p) => p.activity));
     const entries: LogEntry[] = [];
     for (const p of pieces) {
       const entry: LogEntry = {
         id: uuidv7(),
         day,
         seconds: Math.floor((p.endMs - p.startMs) / 1000),
-        taskTitle: p.activity.slice(0, LIMITS.titleMax),
+        ...loggedFields(as.get(p.activity), p.activity),
         focus: null,
         deviation: null,
         startMs: p.startMs,
@@ -1164,13 +1242,14 @@ export class TimerActions {
       if (parts.length === 0) return { ok: false, error: "Less than a second to log" };
       const purged = await tx.getPurgedBefore();
       if (purged && parts.some((p) => p.day < purged)) return { ok: false, error: `Logs before ${purged} were deleted` };
+      const as = await tasksForActivities(tx, parsed.pieces.map((p) => p.activity));
       const entries: LogEntry[] = [];
       for (const p of parts) {
         const entry: LogEntry = {
           id: uuidv7(now),
           day: p.day,
           seconds: p.seconds,
-          taskTitle: p.activity.slice(0, LIMITS.titleMax),
+          ...loggedFields(as.get(p.activity), p.activity),
           focus: null,
           deviation: null,
           startMs: p.startMs,

@@ -336,7 +336,8 @@ describe("TimerActions", () => {
       [at(6, 0), "timer"],
     ]);
     expect(await app.store.timerStart()).toBe(at(6, 1, 15));
-    expect((await app.store.listOutbox()).map((c) => c.op)).toEqual(["setTimerStart", "createLog", "createLog", "setTimerStart"]);
+    // "Gym" was no task: it is made (and put on top of the list) in the same transaction.
+    expect((await app.store.listOutbox()).map((c) => c.op)).toEqual(["setTimerStart", "createTask", "addTaskToList", "createLog", "createLog", "setTimerStart"]);
   });
 
   it("the same span can never be logged twice (start is read inside the transaction)", async () => {

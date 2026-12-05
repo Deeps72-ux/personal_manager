@@ -98,7 +98,8 @@ describe("SyncEngine against the real server", () => {
     await phone!.tasks.create({ title: "second", dueDate: "2026-11-10" });
     await phone!.logs.add("2026-11-05", "8h", "Sleep", new Date(2026, 10, 5).getTime());
     await settle(phone!, laptop!);
-    expect(await laptop!.order()).toEqual(["second", "first"]);
+    // Logging "Sleep" (no task yet) made the task "Sleep", newest first.
+    expect(await laptop!.order()).toEqual(["Sleep", "second", "first"]);
     expect(await laptop!.state()).toEqual(await phone!.state());
     await waitFor(async () => phone!.sync.getStatus().state === "idle");
     expect(phone!.sync.getStatus()).toMatchObject({ state: "idle", pending: 0 });
