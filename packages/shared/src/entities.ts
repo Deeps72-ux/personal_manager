@@ -42,6 +42,21 @@ const Description = z.string().max(LIMITS.descriptionMax).nullable();
 
 const EpochMs = z.int().min(0).max(2 ** 48 - 1);
 
+/** The most diary entries one task can hold. */
+export const NOTES_MAX = 2000;
+
+/**
+ * One DIARY entry of a task (its Notes view): free text, with when it was
+ * written (`atMs`) and last edited (`editedMs`, missing = never).
+ */
+export const TaskNoteSchema = z.strictObject({
+  id: IdSchema,
+  atMs: EpochMs,
+  text: z.string().trim().min(1, "type something").max(LIMITS.descriptionMax),
+  editedMs: EpochMs.nullish(),
+});
+export type TaskNote = z.infer<typeof TaskNoteSchema>;
+
 /**
  * `folderId` / `folderRank`: where the task sits in the TASKS tab (a folder,
  * null = top level) and its manual order there. `folderTop`: it sits in the
@@ -57,7 +72,7 @@ const EpochMs = z.int().min(0).max(2 ** 48 - 1);
  * deviation of that log; it goes away once the reason is saved.
  * `deletedAt`: SOFT-DELETED then (epoch ms): hidden everywhere, still
  * reachable from the logs that link to it, and restorable. Missing/null =
- * live.
+ * live. `notes`: its DIARY entries, oldest first. Missing/null = none.
  */
 export const TaskSchema = z.strictObject({
   id: IdSchema,
@@ -72,6 +87,7 @@ export const TaskSchema = z.strictObject({
   mode: TaskModeSchema.nullish(),
   reasonLogId: IdSchema.nullish(),
   deletedAt: EpochMs.nullish(),
+  notes: z.array(TaskNoteSchema).max(NOTES_MAX).nullish(),
 });
 export type Task = z.infer<typeof TaskSchema>;
 

@@ -6,7 +6,7 @@
  * ISOLATION RULE: every method that reads or writes user data takes `userId`
  * as its first argument. There is no way to call a repository "for all users".
  */
-import type { Day, Flow, FlowFollow, Folder, LogEntry, Placement, HiddenActivity, PrioritySlot, PrioritySnapshot, Task, TaskMode, TaskPatch } from "@pm/shared";
+import type { Day, Flow, FlowFollow, Folder, LogEntry, Placement, HiddenActivity, PrioritySlot, PrioritySnapshot, Task, TaskMode, TaskNote, TaskPatch } from "@pm/shared";
 
 export interface UserRecord {
   id: string;
@@ -63,6 +63,8 @@ export interface TaskRepository {
   setMode(userId: string, id: string, mode: TaskMode): Promise<void>;
   /** Soft-deleted at (epoch ms), null = restored. */
   setDeletedAt(userId: string, id: string, deletedAt: number | null): Promise<void>;
+  /** Its diary entries (empty = none). */
+  setNotes(userId: string, id: string, notes: readonly TaskNote[]): Promise<void>;
   /** Every soft-deleted task. */
   listDeleted(userId: string): Promise<Task[]>;
   delete(userId: string, id: string): Promise<void>;

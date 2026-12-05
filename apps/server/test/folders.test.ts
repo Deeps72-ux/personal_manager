@@ -118,6 +118,7 @@ describe("migration 005", () => {
     db.exec("DROP TABLE hidden_activities");
     db.exec("DROP TABLE priority_slots");
     db.exec("ALTER TABLE tasks DROP COLUMN deleted_at");
+    db.exec("ALTER TABLE tasks DROP COLUMN notes");
     db.exec("ALTER TABLE log_entries DROP COLUMN task_ids");
     db.exec("ALTER TABLE log_entries DROP COLUMN task_description");
     db.exec("ALTER TABLE users DROP COLUMN orphans_cleaned_at");

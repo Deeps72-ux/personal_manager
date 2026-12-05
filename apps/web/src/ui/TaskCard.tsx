@@ -80,7 +80,6 @@ export function TaskCard({
           )}
         </h3>
         <FolderChip name={folder} />
-        {task.description && <p className="desc">{task.description}</p>}
         {task.dueDate && <span className="due">Due {formatDayLong(task.dueDate)}</span>}
         {(mode || (task.reasonLogId && reasons)) && (
           <div className="taskcard-tags">

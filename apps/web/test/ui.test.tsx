@@ -117,9 +117,10 @@ describe("PWA UI", () => {
     await user.type(screen.getByLabelText("Title"), "first");
     await user.click(screen.getByRole("button", { name: "Add task" }));
     await user.type(screen.getByLabelText("Title"), "second");
-    await user.type(screen.getByLabelText(/Description/), "with notes");
+    // No description box in the form: it is written in the task's Notes view.
+    expect(screen.queryByLabelText(/Description/)).toBeNull();
     await user.click(screen.getByRole("button", { name: "Add task" }));
-    await screen.findByText("with notes");
+    await screen.findByText("second");
     // No ranks anywhere in the TASKS tab.
     expect(document.querySelector(".itemlist .rank")).toBeNull();
 
@@ -175,6 +176,32 @@ describe("PWA UI", () => {
         "setTaskDeleted",
       ]),
     );
+  });
+
+  it("NOTES: the 4th view holds the description (not the card) and a dated diary; a deleted task shows Restore", async () => {
+    const { user, services } = renderApp();
+    await signUp(user);
+    const t = await services.tasks.create({ title: "Report" });
+    await user.click(nav().getByRole("button", { name: /Tasks/ }));
+    await user.dblClick((await screen.findByText("Report")).closest("article")!);
+    const page = within(await screen.findByRole("dialog", { name: "Flowchart: Report" }));
+    await user.click(page.getByRole("tab", { name: "Notes" }));
+
+    await user.type(page.getByPlaceholderText("What is this task about?"), "quarterly numbers");
+    await waitFor(async () => expect((await services.store.listTasks())[0]!.description).toBe("quarterly numbers"));
+    await user.type(page.getByLabelText("New diary entry"), "asked Sam for data");
+    await user.click(page.getByRole("button", { name: "Add entry" }));
+    expect(await page.findByText("asked Sam for data")).toBeTruthy();
+    expect((await services.store.listTasks())[0]!.notes?.map((n) => n.text)).toEqual(["asked Sam for data"]);
+
+    // Deleted (e.g. opened from a log): a Restore button brings it back.
+    await services.tasks.remove(t.id);
+    await user.click(await page.findByRole("button", { name: "Restore" }));
+    await waitFor(async () => expect((await services.store.listTasks()).map((x) => x.title)).toEqual(["Report"]));
+    // The card itself never shows the description.
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Flowchart: Report" })).toBeNull());
+    expect(screen.queryByText("quarterly numbers")).toBeNull();
   });
 
   it("FLOWCHART: double-click a card (TASKS or PRIORITY) to write steps, see the chart, and follow them", async () => {

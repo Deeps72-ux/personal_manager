@@ -40,7 +40,7 @@ export class Cleanup {
 
 /**
  * ORPHANS: soft-deleted tasks that no log links to (nothing can reach them
- * any more) are hard-deleted. Then soft-deleted
+ * any more) are hard-deleted, with their diary notes. Then soft-deleted
  * folders that hold nothing (no task, live or deleted, no sub-folder) go
  * too, repeatedly, so an empty deleted tree disappears bottom-up. A deleted
  * folder that still holds a kept task stays: restoring the task needs it.

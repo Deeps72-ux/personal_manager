@@ -38,6 +38,9 @@ import {
   type PrioritySlot,
   type Task,
   type TaskMode,
+  type TaskNote,
+  NOTES_MAX,
+  TaskNoteSchema,
 } from "@pm/shared";
 import { applyChangeLocally } from "./apply-change.ts";
 import { buildFolderTree, nameKey, type FolderId, type FolderTree } from "./folders.ts";
@@ -226,6 +229,58 @@ export class TaskActions {
     if (done) this.deps.sync.requestSync();
   }
 
+  /** The task's DESCRIPTION (written in its Notes view). Empty = none. */
+  async setDescription(taskId: string, text: string): Promise<void> {
+    const description = text.trim() ? text : null;
+    if (description && description.length > LIMITS.descriptionMax) {
+      throw new ValidationError(`Description must be at most ${LIMITS.descriptionMax} characters`);
+    }
+    const changed = await this.deps.store.write(async (tx) => {
+      const task = await tx.getTask(taskId);
+      if (!task || (task.description ?? null) === description) return false;
+      await record(tx, { op: "updateTask", taskId, patch: { description } });
+      return true;
+    });
+    if (changed) this.deps.sync.requestSync();
+  }
+
+  /** A new DIARY entry on the task, dated `now`. */
+  async addNote(taskId: string, text: string, now = Date.now()): Promise<TaskNote> {
+    const note = checkNote({ id: uuidv7(now), atMs: now, text });
+    await this.deps.store.write(async (tx) => {
+      const task = await tx.getTask(taskId);
+      if (!task) throw new ValidationError("That task is gone");
+      if ((task.notes?.length ?? 0) >= NOTES_MAX) throw new ValidationError(`A task can hold at most ${NOTES_MAX} entries`);
+      await record(tx, { op: "saveTaskNote", taskId, note });
+    });
+    this.deps.sync.requestSync();
+    return note;
+  }
+
+  /** Change the text of a DIARY entry (its date stays; it is marked edited). */
+  async editNote(taskId: string, noteId: string, text: string, now = Date.now()): Promise<void> {
+    const changed = await this.deps.store.write(async (tx) => {
+      const old = (await tx.getTask(taskId))?.notes?.find((n) => n.id === noteId);
+      if (!old) throw new ValidationError("That entry was deleted");
+      const note = checkNote({ ...old, text, editedMs: now });
+      if (note.text === old.text) return false;
+      await record(tx, { op: "saveTaskNote", taskId, note });
+      return true;
+    });
+    if (changed) this.deps.sync.requestSync();
+  }
+
+  async deleteNote(taskId: string, noteId: string): Promise<void> {
+    await this.deps.store.write((tx) => record(tx, { op: "deleteTaskNote", taskId, noteId }));
+    this.deps.sync.requestSync();
+  }
+}
+
+/** A valid diary entry, or throws with a message for the user. */
+function checkNote(note: TaskNote): TaskNote {
+  const parsed = TaskNoteSchema.safeParse(note);
+  if (parsed.success) return parsed.data;
+  throw new ValidationError(note.text.trim() ? `An entry can be at most ${LIMITS.descriptionMax} characters` : "Type something first");
 }
 
 /** Soft-delete `task` (a REMINDER card is hard-deleted: no trace). */

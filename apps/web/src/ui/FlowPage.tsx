@@ -5,7 +5,8 @@
  *             notes, links to other tasks); undo/redo; copy from a task;
  *   - Chart:  the same steps drawn automatically; boxes can be dragged,
  *             Tidy puts them back; a step's sub-steps open as their own chart;
- *   - Follow: one step at a time, big, remembering where you stopped.
+ *   - Follow: one step at a time, big, remembering where you stopped;
+ *   - Notes:  the task's description and its DIARY (dated entries).
  * A DELETED task (opened from a log) shows a Restore button on top.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
@@ -40,9 +41,10 @@ import {
 } from "../core/flow.ts";
 import { anchor, layoutFlow, type Box, type Layout } from "../core/flow-layout.ts";
 import { ArrowDownIcon, ArrowUpIcon, ChevronLeft, FlowIcon, MoreIcon, RedoIcon, UndoIcon, XIcon } from "./icons.tsx";
+import { NotesView } from "./NotesView.tsx";
 import { useLive, useServices } from "./services.tsx";
 
-type View = "steps" | "chart" | "follow";
+type View = "steps" | "chart" | "follow" | "notes";
 const SAVE_MS = 500;
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
@@ -223,7 +225,7 @@ function FlowEditor({ task, tasks, onOpenTask }: { task: Task; tasks: Task[]; on
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "z" || view === "follow") return;
+      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "z" || view === "follow" || view === "notes") return;
       if (e.target instanceof HTMLElement && e.target.closest("input, textarea, select")) return; // the field's own undo
       e.preventDefault();
       if (e.shiftKey) redo();
@@ -267,14 +269,14 @@ function FlowEditor({ task, tasks, onOpenTask }: { task: Task; tasks: Task[]; on
   return (
     <>
       <div className="flow-bar">
-        <div className="segmented three flow-views" role="tablist" aria-label="Flowchart view">
-          {(["steps", "chart", "follow"] as const).map((v) => (
+        <div className="segmented four flow-views" role="tablist" aria-label="Flowchart view">
+          {(["steps", "chart", "follow", "notes"] as const).map((v) => (
             <button key={v} role="tab" aria-selected={view === v} onClick={() => (flush(), setView(v))}>
-              {v === "steps" ? "Steps" : v === "chart" ? "Chart" : "Follow"}
+              {v === "steps" ? "Steps" : v === "chart" ? "Chart" : v === "follow" ? "Follow" : "Notes"}
             </button>
           ))}
         </div>
-        {view !== "follow" && editTools}
+        {view !== "follow" && view !== "notes" && editTools}
       </div>
       {error && (
         <p className="error flow-error" role="alert">
@@ -308,6 +310,7 @@ function FlowEditor({ task, tasks, onOpenTask }: { task: Task; tasks: Task[]; on
         {view === "follow" && (
           <FollowView task={task} flow={draft} titleOf={titleOf} onOpenTask={(id) => (flush(), onOpenTask(id))} onEdit={() => setView("steps")} />
         )}
+        {view === "notes" && <NotesView task={task} />}
       </div>
       {copying && (
         <CopyDialog

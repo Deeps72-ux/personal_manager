@@ -1,5 +1,5 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
-import type { Flow, FlowFollow, Placement, Task, TaskMode, TaskPatch } from "@pm/shared";
+import type { Flow, FlowFollow, Placement, Task, TaskMode, TaskNote, TaskPatch } from "@pm/shared";
 import type { PlacementRepository, TaskRepository } from "../../ports/repositories.ts";
 import { selectIn, type Row } from "./sql.ts";
 
@@ -17,6 +17,7 @@ const toTask = (r: Row): Task => ({
   ...(typeof r.mode === "string" ? { mode: r.mode as TaskMode } : {}),
   ...(typeof r.reason_log_id === "string" ? { reasonLogId: r.reason_log_id } : {}),
   ...(r.deleted_at === null || r.deleted_at === undefined ? {} : { deletedAt: Number(r.deleted_at) }),
+  ...(typeof r.notes === "string" ? { notes: JSON.parse(r.notes) as TaskNote[] } : {}),
 });
 
 /** Patch field → column. A whitelist: nothing else can ever reach the SQL. */
@@ -45,7 +46,7 @@ export class SqliteTaskRepository implements TaskRepository {
   async insert(userId: string, t: Task) {
     this.db
       .prepare(
-        "INSERT INTO tasks (user_id, id, title, description, due_date, folder_id, folder_rank, folder_top, flow, flow_follow, mode, reason_log_id, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO tasks (user_id, id, title, description, due_date, folder_id, folder_rank, folder_top, flow, flow_follow, mode, reason_log_id, deleted_at, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       )
       .run(
         userId,
@@ -61,11 +62,18 @@ export class SqliteTaskRepository implements TaskRepository {
         t.mode ?? null,
         t.reasonLogId ?? null,
         t.deletedAt ?? null,
+        t.notes && t.notes.length > 0 ? JSON.stringify(t.notes) : null,
       );
   }
 
   async setDeletedAt(userId: string, id: string, deletedAt: number | null) {
     this.db.prepare("UPDATE tasks SET deleted_at = ? WHERE user_id = ? AND id = ?").run(deletedAt, userId, id);
+  }
+
+  async setNotes(userId: string, id: string, notes: readonly TaskNote[]) {
+    this.db
+      .prepare("UPDATE tasks SET notes = ? WHERE user_id = ? AND id = ?")
+      .run(notes.length > 0 ? JSON.stringify(notes) : null, userId, id);
   }
 
   async listDeleted(userId: string) {

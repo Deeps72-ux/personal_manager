@@ -81,7 +81,6 @@ export function TasksView() {
   };
 
   const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
   const [dueDate, setDueDate] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -96,15 +95,14 @@ export function TasksView() {
     setFormError(null);
     // Take the values and clear the form NOW, so anything typed while the
     // save is in flight belongs to the next task (not wiped or merged).
-    const input = { title, description, dueDate, folderId: current };
+    // No description here: it is written in the task's Notes view (double-click the card).
+    const input = { title, dueDate, folderId: current };
     setTitle("");
-    setDescription("");
     setDueDate("");
     try {
       await tasks.create(input);
     } catch (err) {
       setTitle(input.title);
-      setDescription(input.description);
       setDueDate(input.dueDate);
       setFormError(message(err));
     }
@@ -154,17 +152,6 @@ export function TasksView() {
             placeholder="What needs doing?"
             maxLength={LIMITS.titleMax}
             required
-          />
-        </label>
-        <label>
-          <span>
-            Description <span className="muted">(optional)</span>
-          </span>
-          <textarea
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            rows={2}
-            maxLength={LIMITS.descriptionMax}
           />
         </label>
         <div className="row">

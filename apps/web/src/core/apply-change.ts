@@ -72,6 +72,22 @@ export async function applyChangeLocally(tx: LocalTx, change: Change): Promise<v
       }
       return;
     }
+    case "saveTaskNote": {
+      const task = await tx.getTask(change.taskId);
+      if (!task) return;
+      const notes = [...(task.notes ?? []).filter((n) => n.id !== change.note.id), change.note];
+      notes.sort((a, b) => a.atMs - b.atMs || (a.id < b.id ? -1 : 1));
+      await tx.putTask({ ...task, notes });
+      return;
+    }
+    case "deleteTaskNote": {
+      const task = await tx.getTask(change.taskId);
+      if (!task?.notes?.some((n) => n.id === change.noteId)) return;
+      const notes = task.notes.filter((n) => n.id !== change.noteId);
+      const { notes: _, ...rest } = task;
+      await tx.putTask(notes.length > 0 ? { ...rest, notes } : rest);
+      return;
+    }
     case "createLog": {
       const purged = await tx.getPurgedBefore();
       if (!purged || change.entry.day >= purged) await tx.putLog(change.entry);

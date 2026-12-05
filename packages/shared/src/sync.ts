@@ -22,6 +22,7 @@ import {
   RankSchema,
   ReasonSchema,
   TaskModeSchema,
+  TaskNoteSchema,
   TaskPatchSchema,
   TaskSchema,
 } from "./entities.ts";
@@ -61,6 +62,10 @@ export const ChangeSchema = z.discriminatedUnion("op", [
   z.strictObject({ ...base, op: z.literal("deleteTask"), taskId: IdSchema }),
   /** SOFT delete (`deletedAt`, it also leaves the PRIORITY list) or restore (null). */
   z.strictObject({ ...base, op: z.literal("setTaskDeleted"), taskId: IdSchema, deletedAt: z.int().min(0).nullable() }),
+  /** Add or replace one DIARY entry of a task (by its id). */
+  z.strictObject({ ...base, op: z.literal("saveTaskNote"), taskId: IdSchema, note: TaskNoteSchema }),
+  /** Remove one DIARY entry of a task. */
+  z.strictObject({ ...base, op: z.literal("deleteTaskNote"), taskId: IdSchema, noteId: IdSchema }),
   /** Drag-and-drop in PRIORITY: only this card's rank changes. */
   z.strictObject({ ...base, op: z.literal("moveTask"), taskId: IdSchema, rank: RankSchema }),
   /** A rank typed on a PRIORITY card (null = back to its position). */

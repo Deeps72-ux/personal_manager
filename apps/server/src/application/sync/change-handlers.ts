@@ -10,6 +10,7 @@
  * learn about it on their next pull.
  */
 import {
+  NOTES_MAX,
   logSpan,
   overlaps,
   subtractIntervals,
@@ -183,6 +184,28 @@ export const changeHandlers: ChangeHandlers = {
     } else if (task.deletedAt != null) {
       await repos.tasks.setDeletedAt(userId, taskId, null);
     }
+    await repos.changeLog.append(userId, "tasks", taskId, "upsert", nowMs);
+    return applied;
+  },
+
+  async saveTaskNote(repos, { userId, nowMs }, { taskId, note }) {
+    const task = await repos.tasks.get(userId, taskId);
+    if (!task) return missingTask(repos, userId, taskId);
+    const notes = (task.notes ?? []).filter((n) => n.id !== note.id);
+    if (notes.length >= NOTES_MAX) return ignored("invalid");
+    notes.push(note);
+    notes.sort((a, b) => a.atMs - b.atMs || (a.id < b.id ? -1 : 1));
+    await repos.tasks.setNotes(userId, taskId, notes);
+    await repos.changeLog.append(userId, "tasks", taskId, "upsert", nowMs);
+    return applied;
+  },
+
+  async deleteTaskNote(repos, { userId, nowMs }, { taskId, noteId }) {
+    const task = await repos.tasks.get(userId, taskId);
+    if (!task) return missingTask(repos, userId, taskId);
+    const notes = task.notes ?? [];
+    if (!notes.some((n) => n.id === noteId)) return ignored("notFound");
+    await repos.tasks.setNotes(userId, taskId, notes.filter((n) => n.id !== noteId));
     await repos.changeLog.append(userId, "tasks", taskId, "upsert", nowMs);
     return applied;
   },
