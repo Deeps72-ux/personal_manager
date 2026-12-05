@@ -2,8 +2,8 @@
  * Feature registry: the single list the app shell is built from.
  *
  * To add a feature: write its view component, then add one entry below.
- * The top tabs, bottom tabs, remembered-tab check and the view switch all
- * come from this list, so nothing else in the shell needs to change.
+ * The Home tiles, top tabs, bottom tabs and the view switch all come from
+ * this list, so nothing else in the shell needs to change.
  * To turn a feature off, set `enabled: false` (or remove its entry).
  */
 import type { JSX } from "react";
@@ -21,7 +21,7 @@ export interface FeatureViewProps {
 }
 
 export interface Feature {
-  /** Stable id: stored on the device as the remembered tab, so don't rename it. */
+  /** Stable id (never "home": that is the start screen). */
   id: string;
   label: string;
   Icon: () => JSX.Element;
@@ -43,9 +43,6 @@ export const FEATURES: readonly Feature[] = [
   { id: "insights", label: "Insights", Icon: ChartIcon, View: () => <InsightsView /> },
 ];
 
-/** Opened on first launch, or when the remembered feature no longer exists. */
-export const DEFAULT_FEATURE_ID = "priority";
-
 /** Enabled features, with duplicate ids rejected so a bad entry fails loudly. */
 export function activeFeatures(list: readonly Feature[] = FEATURES): Feature[] {
   const active = list.filter((f) => f.enabled !== false);
@@ -55,12 +52,6 @@ export function activeFeatures(list: readonly Feature[] = FEATURES): Feature[] {
     seen.add(f.id);
   }
   if (active.length === 0) throw new Error("No features enabled");
+  if (seen.has("home")) throw new Error('"home" is the start screen, not a feature id');
   return active;
-}
-
-/** Picks a valid feature id: the wanted one, else the default, else the first enabled. */
-export function resolveFeatureId(wanted: string | null, list: readonly Feature[]): string {
-  if (wanted && list.some((f) => f.id === wanted)) return wanted;
-  if (list.some((f) => f.id === DEFAULT_FEATURE_ID)) return DEFAULT_FEATURE_ID;
-  return list[0]!.id;
 }

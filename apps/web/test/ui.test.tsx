@@ -92,6 +92,8 @@ async function signUp(user: ReturnType<typeof userEvent.setup>) {
   await user.type(screen.getByLabelText("Password"), "password123");
   await user.click(screen.getByRole("button", { name: "Create account" }));
   await screen.findByText("Personal Manager");
+  // Every launch starts on Home: open Priority (the old default) like the user does.
+  await user.dblClick(await screen.findByRole("button", { name: "Priority" }));
 }
 
 const nav = () => within(document.querySelector(".tabs-bottom") as HTMLElement);
@@ -112,6 +114,32 @@ describe("PWA UI", () => {
     (document.querySelector("form") as HTMLFormElement).noValidate = true;
     await user.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("alert")).toHaveProperty("textContent", "username must be at least 3 characters");
+  });
+
+  it("HOME: every launch starts on Home (no tabs); double-click a tile opens it; the logo goes back", async () => {
+    const { user } = renderApp();
+    await user.click(await screen.findByRole("tab", { name: "Create account" }));
+    await user.type(screen.getByLabelText("Username"), "deepan");
+    await user.type(screen.getByLabelText("Password"), "password123");
+    await user.click(screen.getByRole("button", { name: "Create account" }));
+
+    const home = await screen.findByRole("region", { name: "Home" });
+    expect(within(home).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Tasks", "Priority", "Log", "Timer", "Insights"]);
+    expect(document.querySelector(".tabs-bottom")).toBeNull();
+    expect(document.querySelector(".tabs-top")).toBeNull();
+
+    await user.click(within(home).getByRole("button", { name: "Tasks" })); // one click: nothing
+    expect(screen.getByRole("region", { name: "Home" })).toBeTruthy();
+    await user.dblClick(within(home).getByRole("button", { name: "Tasks" }));
+    expect(screen.queryByRole("region", { name: "Home" })).toBeNull();
+    expect(nav().getByRole("button", { name: "Tasks" }).getAttribute("aria-current")).toBe("true");
+
+    await user.click(screen.getByRole("button", { name: "Home" }));
+    expect(await screen.findByRole("region", { name: "Home" })).toBeTruthy();
+    within(screen.getByRole("region", { name: "Home" })).getByRole("button", { name: "Log" }).focus();
+    await user.keyboard("{Enter}");
+    expect(nav().getByRole("button", { name: "Log" }).getAttribute("aria-current")).toBe("true");
+    expect(localStorage.getItem("pm.tab")).toBeNull();
   });
 
   it("TASKS → PRIORITY: Add to list now puts a task, or a folder's tasks, on top (once); ✕ and Empty list take them off", async () => {

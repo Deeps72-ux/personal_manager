@@ -6,23 +6,16 @@ import { FolderNamesProvider } from "./folder-chip.tsx";
 import { FlowOpener } from "./flow-opener.tsx";
 import { FlowPage } from "./FlowPage.tsx";
 import { ReasonPromptProvider } from "./reason-prompt.tsx";
-import { activeFeatures, resolveFeatureId } from "./features.tsx";
+import { activeFeatures } from "./features.tsx";
+import { Home } from "./Home.tsx";
 import { useLive, useServices } from "./services.tsx";
 import { SyncBadge } from "./SyncBadge.tsx";
 import { useTheme, type ThemeChoice } from "./theme.ts";
 
 const FEATURE_LIST = activeFeatures();
 
-const TAB_KEY = "pm.tab";
-const readTab = (): string => {
-  let saved: string | null = null;
-  try {
-    saved = localStorage.getItem(TAB_KEY);
-  } catch {
-    // private mode: fall back to the default
-  }
-  return resolveFeatureId(saved, FEATURE_LIST);
-};
+/** The start screen: shown on every launch, and when the logo is pressed. */
+const HOME = "home";
 
 export function App() {
   const { auth, holder, sync, priority, config } = useServices();
@@ -79,7 +72,8 @@ export function App() {
 }
 
 function Shell({ user }: { user: User }) {
-  const [tab, setTab] = useState<string>(readTab);
+  // Always starts on Home (the last open section is no longer remembered).
+  const [tab, setTab] = useState<string>(HOME);
   const [flowTask, setFlowTask] = useState<string | null>(null);
   const topbar = useRef<HTMLElement>(null);
   // Sticky headers sit right under the top bar, whatever its real height.
@@ -92,30 +86,35 @@ function Shell({ user }: { user: User }) {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const choose = (t: string) => {
-    if (!FEATURE_LIST.some((f) => f.id === t)) return;
-    setTab(t);
+  useEffect(() => {
     try {
-      localStorage.setItem(TAB_KEY, t);
+      localStorage.removeItem("pm.tab"); // older versions remembered the last tab
     } catch {
-      // private mode: fine, just not remembered
+      // private mode
     }
+  }, []);
+  const choose = (t: string) => {
+    if (FEATURE_LIST.some((f) => f.id === t)) setTab(t);
   };
+  const home = tab === HOME;
 
   return (
     <div className="shell">
       <header className="topbar" ref={topbar}>
-        <div className="brand">
+        {/* The logo (on small phones only the image shows) opens Home. */}
+        <button className="brand" aria-label="Home" aria-current={home ? "page" : undefined} onClick={() => setTab(HOME)}>
           <img src="/favicon.svg" alt="" width={26} height={26} />
           <span>Personal Manager</span>
-        </div>
-        <nav className="tabs tabs-top" aria-label="Sections">
-          {FEATURE_LIST.map(({ id, label }) => (
-            <button key={id} className={tab === id ? "active" : ""} aria-current={tab === id} onClick={() => choose(id)}>
-              {label}
-            </button>
-          ))}
-        </nav>
+        </button>
+        {!home && (
+          <nav className="tabs tabs-top" aria-label="Sections">
+            {FEATURE_LIST.map(({ id, label }) => (
+              <button key={id} className={tab === id ? "active" : ""} aria-current={tab === id} onClick={() => choose(id)}>
+                {label}
+              </button>
+            ))}
+          </nav>
+        )}
         <div className="topbar-right">
           <SyncBadge />
           <UserMenu user={user} />
@@ -127,7 +126,7 @@ function Shell({ user }: { user: User }) {
         <ReasonPromptProvider>
           <FolderNamesProvider>
             <FlowOpener.Provider value={setFlowTask}>
-              {FEATURE_LIST.map(({ id, View }) => id === tab && <View key={id} navigate={choose} />)}
+              {home ? <Home features={FEATURE_LIST} open={choose} /> : FEATURE_LIST.map(({ id, View }) => id === tab && <View key={id} navigate={choose} />)}
             </FlowOpener.Provider>
           </FolderNamesProvider>
         </ReasonPromptProvider>
@@ -141,14 +140,16 @@ function Shell({ user }: { user: User }) {
         )}
       </main>
 
-      <nav className="tabs tabs-bottom" aria-label="Sections">
-        {FEATURE_LIST.map(({ id, label, Icon }) => (
-          <button key={id} className={tab === id ? "active" : ""} aria-current={tab === id} onClick={() => choose(id)}>
-            <Icon />
-            <span>{label}</span>
-          </button>
-        ))}
-      </nav>
+      {!home && (
+        <nav className="tabs tabs-bottom" aria-label="Sections">
+          {FEATURE_LIST.map(({ id, label, Icon }) => (
+            <button key={id} className={tab === id ? "active" : ""} aria-current={tab === id} onClick={() => choose(id)}>
+              <Icon />
+              <span>{label}</span>
+            </button>
+          ))}
+        </nav>
+      )}
     </div>
   );
 }

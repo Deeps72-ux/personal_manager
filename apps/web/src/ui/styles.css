@@ -3150,3 +3150,80 @@ textarea {
 .entry-desc {
   overflow-wrap: anywhere;
 }
+
+/* ───────────── home (start screen) ───────────── */
+button.brand {
+  background: none;
+  border: 0;
+  padding: 0.2rem 0.35rem;
+  margin-left: -0.35rem;
+  border-radius: 10px;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+button.brand:hover {
+  background: var(--surface-2);
+}
+.home {
+  display: grid;
+  gap: 1rem;
+  padding-top: 1rem;
+}
+.home-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 0.9rem;
+}
+.home-tile {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 0.6rem;
+  aspect-ratio: 1 / 0.85;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation; /* no double-tap zoom: double-tap opens */
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+.home-tile:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-lift);
+}
+.home-tile:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.home-tile-icon {
+  display: grid;
+  place-items: center;
+  width: 3.2rem;
+  height: 3.2rem;
+  border-radius: 50%;
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+.home-tile-icon svg {
+  width: 1.6rem;
+  height: 1.6rem;
+}
+.home-tile-label {
+  font-weight: 650;
+}
+.home-hint {
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.85rem;
+  margin: 0;
+}
+@media (max-width: 420px) {
+  .home-tiles {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
