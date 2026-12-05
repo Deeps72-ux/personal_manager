@@ -114,6 +114,9 @@ describe("migration 005", () => {
     const db = new DatabaseSync(":memory:");
     // Bring a database up to version 4 by hand-running migrate, then roll back the folders step.
     migrate(db);
+    db.exec("DROP TABLE portal_role_permissions");
+    db.exec("DROP TABLE portal_sessions");
+    db.exec("DROP TABLE portal_users");
     db.exec("DROP TABLE folders");
     db.exec("DROP TABLE hidden_activities");
     db.exec("DROP TABLE priority_slots");

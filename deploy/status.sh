@@ -25,6 +25,15 @@ else
   echo "  health:    DOWN (see $LOG_DIR/server.log)"
 fi
 echo "  sign-up:   $PM_ALLOW_SIGNUP"
+if [[ -n "$PM_ADMIN_PORT" ]]; then
+  if curl -fsS --max-time 3 -o /dev/null "$(admin_url)/" 2>/dev/null; then
+    echo "  portal:    $(admin_url)   (this Mac only)"
+  else
+    echo "  portal:    NOT answering on $(admin_url) (see $LOG_DIR/server.log)"
+  fi
+else
+  echo "  portal:    not set up (re-run deploy/install.sh)"
+fi
 
 DB="$DATA_DIR/personal-manager.db"
 if [[ -f "$DB" ]]; then

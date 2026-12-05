@@ -6,6 +6,7 @@
  *   release/migrations/     SQL migrations (read next to server.mjs)
  *   release/web/            the built PWA, served by the server at "/"
  *   release/backup.mjs      daily backup job
+ *   release/admin-cli.mjs   portal users from the terminal (deploy/admin.sh)
  *   release/app-config.default.json  starting thresholds for app-config.json
  *   release/VERSION         git commit + build time
  *
@@ -49,6 +50,17 @@ run(npx, [
   "--sourcemap",
 ]);
 
+run(npx, [
+  "rolldown",
+  "apps/server/src/admin-cli.ts",
+  "--platform",
+  "node",
+  "--format",
+  "esm",
+  "--file",
+  join(OUT, "admin-cli.mjs"),
+]);
+
 console.log("• copying migrations, web app, backup job");
 cpSync(join(ROOT, "apps/server/src/adapters/sqlite/migrations"), join(OUT, "migrations"), { recursive: true });
 cpSync(join(ROOT, "apps/web/dist"), join(OUT, "web"), { recursive: true });
@@ -58,7 +70,7 @@ cpSync(join(ROOT, "apps/server/src/app-config.default.json"), join(OUT, "app-con
 
 writeFileSync(join(OUT, "VERSION"), `${commit} built ${new Date().toISOString()}\n`);
 
-for (const f of ["server.mjs", "migrations/001_init.sql", "web/index.html", "web/sw.js", "backup.mjs", "app-config.default.json"]) {
+for (const f of ["server.mjs", "migrations/001_init.sql", "web/index.html", "web/sw.js", "backup.mjs", "admin-cli.mjs", "app-config.default.json"]) {
   if (!existsSync(join(OUT, f))) throw new Error(`release is missing ${f}`);
 }
 console.log(`✓ release ready in ${OUT} (${commit})`);

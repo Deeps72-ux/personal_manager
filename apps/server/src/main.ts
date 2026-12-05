@@ -32,12 +32,30 @@ if ("keepAliveTimeout" in server) {
   server.headersTimeout = 66_000;
 }
 
+// SERVER PORTAL: a second listener on its own local port (Tailscale does not forward it).
+// A busy port must not take the app down: log it and keep serving the app.
+let adminServer: ReturnType<typeof serve> | null = null;
+if (config.admin.port !== null) {
+  adminServer = serve({ fetch: container.adminApp.fetch, hostname: "127.0.0.1", port: config.admin.port }, (info) => {
+    console.log(`server portal on http://127.0.0.1:${info.port}`);
+  });
+  adminServer.on("error", (err: NodeJS.ErrnoException) => {
+    console.error(
+      err.code === "EADDRINUSE"
+        ? `server portal NOT started: port ${config.admin.port} is in use (re-run deploy/install.sh to pick a free one)`
+        : `server portal failed: ${err.message}`,
+    );
+    adminServer = null;
+  });
+}
+
 let stopping = false;
 function shutdown(signal: string) {
   if (stopping) return;
   stopping = true;
   console.log(`${signal}: shutting down`);
   clearInterval(cleanupTimer);
+  adminServer?.close();
   server.close(() => {
     container.close();
     process.exit(0);

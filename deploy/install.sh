@@ -43,7 +43,18 @@ rm -rf "$APP_DIR.previous"
 mv "$APP_DIR.new" "$APP_DIR"
 ok "installed to $APP_DIR"
 
-# 3. Remember settings for next time.
+# 3. The server portal's port: kept from last time; a new free one only if
+#    none was picked yet or something else took it. Never the app's port.
+if [[ ! "$PM_ADMIN_PORT" =~ ^[0-9]+$ || "$PM_ADMIN_PORT" == "$PM_PORT" ]] || ! port_usable "$PM_ADMIN_PORT"; then
+  [[ -n "$PM_ADMIN_PORT" ]] && warn "portal port $PM_ADMIN_PORT is taken: picking another"
+  for _ in 1 2 3 4 5; do
+    PM_ADMIN_PORT="$(free_port "$NODE")"
+    [[ "$PM_ADMIN_PORT" != "$PM_PORT" ]] && break
+  done
+  ok "server portal port: $PM_ADMIN_PORT"
+fi
+
+# 4. Remember settings for next time.
 cat >"$SETTINGS" <<EOF
 # Written by deploy/install.sh. Re-run install.sh with flags to change.
 PM_PORT=$PM_PORT
@@ -52,9 +63,10 @@ PM_BACKUP_KEEP=$PM_BACKUP_KEEP
 PM_BACKUP_MIRROR_DIR="$PM_BACKUP_MIRROR_DIR"
 PM_BACKUP_HOUR=$PM_BACKUP_HOUR
 PM_OLLAMA_MODEL="$PM_OLLAMA_MODEL"
+PM_ADMIN_PORT=$PM_ADMIN_PORT
 EOF
 
-# 4. launchd agents: the server (always on) and the daily backup.
+# 5. launchd agents: the server (always on) and the daily backup.
 E() { xml_escape "$1"; }
 cat >"$SERVER_PLIST" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -79,6 +91,8 @@ cat >"$SERVER_PLIST" <<EOF
     <key>BACKUP_DIR</key><string>$(E "$BACKUP_DIR")</string>
     <key>BACKUP_KEEP</key><string>$PM_BACKUP_KEEP</string>
     <key>BACKUP_MIRROR_DIR</key><string>$(E "$PM_BACKUP_MIRROR_DIR")</string>
+    <key>ADMIN_PORT</key><string>$PM_ADMIN_PORT</string>
+    <key>ADMIN_WEB_DIR</key><string>$(E "$APP_DIR/admin-web")</string>
     <key>NODE_ENV</key><string>production</string>
     <key>ACCESS_LOG</key><string>true</string>
   </dict>
@@ -120,7 +134,7 @@ cat >"$BACKUP_PLIST" <<EOF
 EOF
 plutil -lint "$SERVER_PLIST" "$BACKUP_PLIST" >/dev/null || die "generated plist is invalid"
 
-# 5. (Re)load both agents.
+# 6. (Re)load both agents.
 for label in "$SERVER_LABEL" "$BACKUP_LABEL"; do
   launchctl bootout "$DOMAIN/$label" 2>/dev/null || true
 done
@@ -129,7 +143,7 @@ launchctl bootstrap "$DOMAIN" "$SERVER_PLIST"
 launchctl bootstrap "$DOMAIN" "$BACKUP_PLIST"
 ok "launchd agents loaded ($SERVER_LABEL, $BACKUP_LABEL)"
 
-# 6. Wait for the server.
+# 7. Wait for the server.
 for _ in $(seq 1 30); do
   health && break
   sleep 0.5
@@ -137,13 +151,14 @@ done
 health || die "server did not become healthy; see $LOG_DIR/server.log"
 ok "server healthy on http://127.0.0.1:$PM_PORT (sign-up: $PM_ALLOW_SIGNUP)"
 
-# 7. Back up right away so there is always a recent copy after an upgrade.
+# 8. Back up right away so there is always a recent copy after an upgrade.
 launchctl kickstart "$DOMAIN/$BACKUP_LABEL" >/dev/null 2>&1 || true
 
 echo
 echo "Data:     $DATA_DIR"
 echo "Backups:  $BACKUP_DIR${PM_BACKUP_MIRROR_DIR:+  (mirror: $PM_BACKUP_MIRROR_DIR)}"
 echo "Logs:     $LOG_DIR"
+echo "Portal:   $(admin_url)   (this Mac only; first time: deploy/admin.sh create <name>)"
 if TS="$(find_tailscale)" && [[ -n "$TS" ]]; then
   echo "Next:     deploy/tailscale.sh   (publish it to your devices over HTTPS)"
 else

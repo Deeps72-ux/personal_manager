@@ -86,9 +86,9 @@ describe("migrations", () => {
   it("are applied once and re-running is a no-op", () => {
     const db = openDatabase(":memory:");
     const version = () => (db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version;
-    expect(version()).toBe(16);
+    expect(version()).toBe(17);
     migrate(db);
-    expect(version()).toBe(16);
+    expect(version()).toBe(17);
     const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all() as { name: string }[]).map(
       (t) => t.name,
     );
@@ -98,6 +98,9 @@ describe("migrations", () => {
       "hidden_activities",
       "log_entries",
       "placements",
+      "portal_role_permissions",
+      "portal_sessions",
+      "portal_users",
       "priority_history",
       "priority_slots",
       "sessions",

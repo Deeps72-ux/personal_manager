@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { z } from "zod";
 import { SYNC_LIMITS } from "@pm/shared";
@@ -23,6 +24,11 @@ const EnvSchema = z.object({
   // Settings the server portal can change live (the deploy scripts' settings.env).
   SETTINGS_FILE: z.string().optional(),
   BACKUP_KEEP: z.coerce.number().int().min(1).default(30),
+  BACKUP_DIR: z.string().optional(),
+  // SERVER PORTAL: its own local port (Tailscale does not forward it). Unset: no portal.
+  ADMIN_PORT: z.coerce.number().int().min(0).max(65535).optional(),
+  ADMIN_WEB_DIR: z.string().optional(), // built portal pages (apps/web/dist-admin)
+  ADMIN_IDLE_MINUTES: z.coerce.number().int().min(1).default(30),
 });
 
 export interface Config {
@@ -46,6 +52,19 @@ export interface Config {
   /** settings.env: sign-up, photo model and backups to keep, re-read live (null: memory only). */
   settingsFile: string | null;
   backupKeep: number;
+  /** SERVER PORTAL (Mac only): port (null: off), pages, idle sign-out, and what it shows. */
+  admin: { port: number | null; webDir: string | null; idleMs: number };
+  backupDir: string | null;
+  /** The backup job the portal's "Back up now" runs. */
+  backupScript: string;
+  /** The release's VERSION file. */
+  versionFile: string;
+}
+
+/** backup.mjs sits next to server.mjs in a release; in development it is deploy/backup.mjs. */
+function backupScript(): string {
+  const release = join(import.meta.dirname, "backup.mjs");
+  return existsSync(release) ? release : resolve(import.meta.dirname, "../../../deploy/backup.mjs");
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -70,5 +89,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     appConfigDefaultsPath: join(import.meta.dirname, "app-config.default.json"),
     settingsFile: e.SETTINGS_FILE ? resolve(e.SETTINGS_FILE) : null,
     backupKeep: e.BACKUP_KEEP,
+    admin: {
+      port: e.ADMIN_PORT ?? null,
+      webDir: e.ADMIN_WEB_DIR ? resolve(e.ADMIN_WEB_DIR) : null,
+      idleMs: e.ADMIN_IDLE_MINUTES * 60_000,
+    },
+    backupDir: e.BACKUP_DIR ? resolve(e.BACKUP_DIR) : null,
+    backupScript: backupScript(),
+    versionFile: join(import.meta.dirname, "VERSION"),
   };
 }

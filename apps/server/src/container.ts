@@ -16,6 +16,7 @@ import { Argon2PasswordHasher } from "./adapters/crypto/argon2-password-hasher.t
 import { RandomTokenService, SystemClock, UuidV7Generator } from "./adapters/crypto/system.ts";
 import { AppConfigFile } from "./adapters/config/app-config-file.ts";
 import { ServerSettings } from "./adapters/config/server-settings.ts";
+import { createAdminApp } from "./adapters/http/admin-app.ts";
 import { createHttpApp } from "./adapters/http/app.ts";
 import { OllamaPhotoReader } from "./adapters/ollama/ollama-photo-reader.ts";
 import { ReadPhoto } from "./application/photos/read-photo.ts";
@@ -24,6 +25,11 @@ import { RateLimiter } from "./adapters/http/rate-limiter.ts";
 import { ChangeHub } from "./adapters/realtime/change-hub.ts";
 import { openDatabase } from "./adapters/sqlite/database.ts";
 import { SqliteUnitOfWork } from "./adapters/sqlite/unit-of-work.ts";
+import { PortalStore } from "./adapters/sqlite/portal-store.ts";
+import { Backups } from "./adapters/system/backups.ts";
+import { databaseBytes, readVersion, TailscaleName } from "./adapters/system/host-info.ts";
+import { Portal } from "./application/portal/portal.ts";
+import { dirname } from "node:path";
 import type { Config } from "./config.ts";
 import type { AppConfigSource, Clock, PasswordHasher, PhotoReader } from "./ports/services.ts";
 
@@ -76,7 +82,44 @@ export function buildContainer(config: Config, overrides: Overrides = {}) {
     accessLog: config.accessLog,
   });
 
-  return { app, db, hub, uow, useCases, appConfig, devices, settings, tokens, clock, close: () => db.close() };
+  // SERVER PORTAL (Mac only, its own port): the one reader across all accounts.
+  const startedAt = clock.nowMs();
+  const version = readVersion(config.versionFile);
+  const tailscale = new TailscaleName();
+  const backups = new Backups({
+    dir: config.backupDir,
+    script: config.backupScript,
+    env: () => ({ DATA_DIR: dirname(config.dbPath), ...(config.backupDir ? { BACKUP_DIR: config.backupDir } : {}) }),
+  });
+  const portal = new Portal({
+    store: new PortalStore(db, (fn) => uow.run(async () => fn())),
+    hasher,
+    tokens,
+    ids,
+    clock,
+    idleMs: config.admin.idleMs,
+    appConfig,
+    settings,
+    devices,
+    backups,
+    status: async () => ({
+      version,
+      startedAt,
+      nodeVersion: process.versions.node,
+      appPort: config.port,
+      databaseBytes: databaseBytes(config.dbPath),
+      tailscale: await tailscale.get(clock.nowMs()),
+      settingsFile: settings.file,
+      backupDir: backups.dir,
+    }),
+  });
+  const adminApp = createAdminApp({
+    portal,
+    loginLimiter: new RateLimiter({ max: 10, windowMs: 60_000, clock }),
+    webDir: config.admin.webDir,
+  });
+
+  return { app, adminApp, portal, db, hub, uow, useCases, appConfig, devices, settings, tokens, clock, close: () => db.close() };
 }
 
 export type Container = ReturnType<typeof buildContainer>;

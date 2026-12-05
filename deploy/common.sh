@@ -25,6 +25,7 @@ PM_BACKUP_KEEP=30
 PM_BACKUP_MIRROR_DIR=""
 PM_BACKUP_HOUR=3
 PM_OLLAMA_MODEL="" # empty: the server's built-in default model
+PM_ADMIN_PORT=""   # server portal port: picked free by install.sh the first time
 # shellcheck disable=SC1090
 [[ -f "$SETTINGS" ]] && source "$SETTINGS"
 
@@ -54,6 +55,21 @@ find_tailscale() {
 }
 
 health() { curl -fsS --max-time 3 "http://127.0.0.1:$PM_PORT/api/health" >/dev/null 2>&1; }
+
+admin_url() { echo "http://127.0.0.1:$PM_ADMIN_PORT"; }
+
+# The server's process id (empty when it is not running).
+server_pid() { launchctl print "$DOMAIN/$SERVER_LABEL" 2>/dev/null | awk -F'= ' '/^\tpid = /{print $2; exit}'; }
+
+# A port is usable for the portal when nothing listens on it, or only our own server does.
+port_usable() {
+  local pids
+  pids="$(lsof -nP -iTCP:"$1" -sTCP:LISTEN -t 2>/dev/null | sort -u)"
+  [[ -z "$pids" || "$pids" == "$(server_pid)" ]]
+}
+
+# Ask the OS for a free local port.
+free_port() { "$1" -e 'const s=require("net").createServer().listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})'; }
 
 # sed, not ${s//&/...}: in bash ≥ 5.2 a bare & in the replacement means "the match".
 xml_escape() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }

@@ -10,3 +10,4 @@ export * from "./metrics.ts";
 export * from "./timeline.ts";
 export * from "./photo.ts";
 export * from "./app-config.ts";
+export * from "./portal.ts";

@@ -154,6 +154,39 @@ The app has no thresholds built in: the server sends them. They live in
 
 The server creates the file the first time (from `app-config.default.json` in the app folder). Edit it any time: no restart needed, and every device picks it up on its next sync. A broken edit is ignored (the server keeps the last good values and logs why in `server.log`).
 
+## Server portal (this Mac only)
+
+A web page for watching and managing the server: devices and whose accounts
+run them, account counts, thresholds, sign-up, the photo model, backups, and
+portal users.
+
+```
+Mac browser ──► http://127.0.0.1:<portal port> ──► server portal   ✅
+phone/laptop ──► Tailscale https ──► app port only               ✗ no portal
+```
+
+- **Port**: `install.sh` picks a free port the first time and saves it as
+  `PM_ADMIN_PORT` in `settings.env`. It keeps it, and picks a new one only if
+  something else took it. `deploy/status.sh` and `deploy/admin.sh url` show it.
+- **First owner** (once): `deploy/admin.sh create <name>`. It asks for a
+  password, at least 10 characters. Then run `deploy/admin.sh open`.
+- **More users**: owners add them in the portal with a temporary password,
+  which they must change at first sign-in. Roles:
+
+  | Role   | Can do                                                   |
+  | ------ | -------------------------------------------------------- |
+  | Owner  | everything (fixed), incl. users and role permissions     |
+  | Admin  | by default: thresholds, settings, backups, devices       |
+  | Viewer | by default: look only                                    |
+
+  Owners change what Admin and Viewer may do. The last owner can't be
+  removed, and nobody can remove themselves.
+- **Forgot a password**: `deploy/admin.sh reset <name>`. `deploy/admin.sh list`
+  shows everyone.
+- You are signed out after 30 idle minutes.
+- Sign-up, the photo model, thresholds and backups to keep apply **right
+  away** (no restart). The ports and restoring a backup stay terminal-only.
+
 ## Backups
 
 - Daily at 03:00 (or on wake, if the Mac was asleep then), plus one at every install or upgrade.
