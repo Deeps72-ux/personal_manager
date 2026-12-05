@@ -38,6 +38,7 @@ export interface LocalTx {
   deleteFolder(id: string): Promise<void>;
   listFolders(): Promise<Folder[]>;
 
+  getLog(id: string): Promise<LogEntry | undefined>;
   putLog(entry: LogEntry): Promise<void>;
   deleteLog(id: string): Promise<void>;
   deleteLogsBefore(day: Day): Promise<void>;
@@ -85,6 +86,7 @@ export interface LocalStore {
   listPlacements(): Promise<Placement[]>;
   listFolders(): Promise<Folder[]>;
   listLogsForDay(day: Day): Promise<LogEntry[]>;
+  getLog(id: string): Promise<LogEntry | undefined>;
   /** Inclusive range, sorted by day. */
   listLogsBetween(from: Day, to: Day): Promise<LogEntry[]>;
   /** PRIORITY HISTORY, oldest first. */

@@ -1,5 +1,5 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
-import type { Flow, FlowFollow, Placement, Task, TaskPatch } from "@pm/shared";
+import type { Flow, FlowFollow, Placement, Task, TaskMode, TaskPatch } from "@pm/shared";
 import type { PlacementRepository, TaskRepository } from "../../ports/repositories.ts";
 import { selectIn, type Row } from "./sql.ts";
 
@@ -13,6 +13,9 @@ const toTask = (r: Row): Task => ({
   folderTop: r.folder_top === 1,
   ...(typeof r.flow === "string" ? { flow: JSON.parse(r.flow) as Flow } : {}),
   ...(typeof r.flow_follow === "string" ? { follow: JSON.parse(r.flow_follow) as FlowFollow } : {}),
+  // Left out when not set, so devices on an older version still accept the row.
+  ...(typeof r.mode === "string" ? { mode: r.mode as TaskMode } : {}),
+  ...(typeof r.reason_log_id === "string" ? { reasonLogId: r.reason_log_id } : {}),
 });
 
 /** Patch field → column. A whitelist: nothing else can ever reach the SQL. */
@@ -41,7 +44,7 @@ export class SqliteTaskRepository implements TaskRepository {
   async insert(userId: string, t: Task) {
     this.db
       .prepare(
-        "INSERT INTO tasks (user_id, id, title, description, due_date, folder_id, folder_rank, folder_top, flow, flow_follow) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO tasks (user_id, id, title, description, due_date, folder_id, folder_rank, folder_top, flow, flow_follow, mode, reason_log_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       )
       .run(
         userId,
@@ -54,7 +57,13 @@ export class SqliteTaskRepository implements TaskRepository {
         t.folderTop ? 1 : 0,
         t.flow ? JSON.stringify(t.flow) : null,
         t.follow ? JSON.stringify(t.follow) : null,
+        t.mode ?? null,
+        t.reasonLogId ?? null,
       );
+  }
+
+  async setMode(userId: string, id: string, mode: TaskMode) {
+    this.db.prepare("UPDATE tasks SET mode = ? WHERE user_id = ? AND id = ?").run(mode, userId, id);
   }
 
   async setFlow(userId: string, id: string, flow: Flow | null) {
@@ -97,6 +106,7 @@ const toPlacement = (r: Row): Placement => ({
   queuedAt: r.queued_at === null || r.queued_at === undefined ? null : Number(r.queued_at),
   ...(r.user_rank === null || r.user_rank === undefined ? {} : { userRank: Number(r.user_rank) }),
   ...(r.own_rank === null || r.own_rank === undefined ? {} : { ownRank: Number(r.own_rank) === 1 }),
+  ...(typeof r.row_id === "string" ? { rowId: r.row_id } : {}),
 });
 
 export class SqlitePlacementRepository implements PlacementRepository {
@@ -130,8 +140,12 @@ export class SqlitePlacementRepository implements PlacementRepository {
 
   async insert(userId: string, p: Placement) {
     this.db
-      .prepare("INSERT INTO placements (user_id, task_id, rank, queued_at, user_rank, own_rank) VALUES (?, ?, ?, ?, ?, ?)")
-      .run(userId, p.taskId, p.rank, p.queuedAt ?? null, p.userRank ?? null, p.ownRank ? 1 : null);
+      .prepare("INSERT INTO placements (user_id, task_id, rank, queued_at, user_rank, own_rank, row_id) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .run(userId, p.taskId, p.rank, p.queuedAt ?? null, p.userRank ?? null, p.ownRank ? 1 : null, p.rowId ?? null);
+  }
+
+  async setRowId(userId: string, taskId: string, rowId: string | null) {
+    this.db.prepare("UPDATE placements SET row_id = ? WHERE user_id = ? AND task_id = ?").run(rowId, userId, taskId);
   }
 
   async setOwnRank(userId: string, taskId: string, ownRank: boolean) {

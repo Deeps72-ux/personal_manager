@@ -100,6 +100,7 @@ export const changeHandlers: ChangeHandlers = {
       await repos.placements.setRank(userId, taskId, rank);
       await repos.placements.setQueuedAt(userId, taskId, null);
       await repos.placements.setUserRank(userId, taskId, null);
+      await repos.placements.setRowId(userId, taskId, null); // a fresh card: a row of its own (as on the device)
     } else {
       await repos.placements.insert(userId, { taskId, rank });
     }
@@ -220,6 +221,29 @@ export const changeHandlers: ChangeHandlers = {
     if (!(await repos.placements.get(userId, taskId))) return missingTask(repos, userId, taskId);
     await repos.placements.setOwnRank(userId, taskId, ownRank);
     await repos.changeLog.append(userId, "placements", taskId, "upsert", nowMs);
+    return applied;
+  },
+
+  async setTaskMode(repos, { userId, nowMs }, { taskId, mode }) {
+    if (!(await repos.tasks.get(userId, taskId))) return missingTask(repos, userId, taskId);
+    await repos.tasks.setMode(userId, taskId, mode);
+    await repos.changeLog.append(userId, "tasks", taskId, "upsert", nowMs);
+    return applied;
+  },
+
+  async setTaskRow(repos, { userId, nowMs }, { taskId, rowId }) {
+    if (!(await repos.placements.get(userId, taskId))) return missingTask(repos, userId, taskId);
+    await repos.placements.setRowId(userId, taskId, rowId);
+    await repos.changeLog.append(userId, "placements", taskId, "upsert", nowMs);
+    return applied;
+  },
+
+  async setLogReason(repos, { userId, nowMs }, { logId, reason }) {
+    if (!(await repos.logs.get(userId, logId))) {
+      return ignored((await repos.changeLog.wasDeleted(userId, "log_entries", logId)) ? "deleted" : "notFound");
+    }
+    await repos.logs.setReason(userId, logId, reason);
+    await repos.changeLog.append(userId, "log_entries", logId, "upsert", nowMs);
     return applied;
   },
 

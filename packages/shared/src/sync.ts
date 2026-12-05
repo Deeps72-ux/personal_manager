@@ -20,6 +20,8 @@ import {
   PrioritySlotSchema,
   PrioritySnapshotSchema,
   RankSchema,
+  ReasonSchema,
+  TaskModeSchema,
   TaskPatchSchema,
   TaskSchema,
 } from "./entities.ts";
@@ -63,6 +65,12 @@ export const ChangeSchema = z.discriminatedUnion("op", [
   z.strictObject({ ...base, op: z.literal("setTaskRank"), taskId: IdSchema, userRank: PlacementSchema.shape.userRank.unwrap().nullable() }),
   /** The card left (true) or rejoined (false) its ranked folder's group. */
   z.strictObject({ ...base, op: z.literal("setTaskOwnRank"), taskId: IdSchema, ownRank: z.boolean() }),
+  /** A task's mode: sync or async. The latest one wins. */
+  z.strictObject({ ...base, op: z.literal("setTaskMode"), taskId: IdSchema, mode: TaskModeSchema }),
+  /** The PRIORITY row a card shares with other async cards (null = a row of its own). */
+  z.strictObject({ ...base, op: z.literal("setTaskRow"), taskId: IdSchema, rowId: IdSchema.nullable() }),
+  /** The reason a log deviated (null = none). The latest one wins. */
+  z.strictObject({ ...base, op: z.literal("setLogReason"), logId: IdSchema, reason: ReasonSchema.nullable() }),
   /** Create or replace a SCHEDULED priority list (the whole row). */
   z.strictObject({ ...base, op: z.literal("saveSlot"), slot: PrioritySlotSchema }),
   z.strictObject({ ...base, op: z.literal("deleteSlot"), slotId: IdSchema }),

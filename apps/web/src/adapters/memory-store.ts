@@ -85,6 +85,9 @@ export class MemoryStore implements LocalStore {
   async listLogsForDay(day: Day) {
     return [...this.data.logs.values()].filter((l) => l.day === day).sort(byDayThenId);
   }
+  async getLog(id: string) {
+    return this.data.logs.get(id);
+  }
   async listLogsBetween(from: Day, to: Day) {
     return [...this.data.logs.values()].filter((l) => l.day >= from && l.day <= to).sort(byDayThenId);
   }
@@ -141,6 +144,7 @@ function txFor(d: Data): LocalTx {
     putFolder: async (f) => void d.folders.set(f.id, f),
     deleteFolder: async (id) => void d.folders.delete(id),
     listFolders: async () => [...d.folders.values()],
+    getLog: async (id) => d.logs.get(id),
     putLog: async (l) => void d.logs.set(l.id, l),
     deleteLog: async (id) => void d.logs.delete(id),
     deleteLogsBefore: async (day) => {

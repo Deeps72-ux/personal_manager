@@ -26,6 +26,18 @@ export const DaySchema = z.string().refine(isValidDay, "must be a real date YYYY
 export const RankSchema = z.string().refine(isValidRank, "must be a fractional-index key");
 
 const Title = z.string().trim().min(1, "title is required").max(LIMITS.titleMax);
+
+/**
+ * How a task is worked on. SYNC: it needs your full attention, so every
+ * switch into it costs focus. ASYNC: it runs alongside (waiting, background),
+ * so only how many DIFFERENT async tasks you touch counts. Missing = sync.
+ */
+export const TaskModeSchema = z.enum(["sync", "async"]);
+export type TaskMode = z.infer<typeof TaskModeSchema>;
+
+/** The longest reason that can be given for a deviation. */
+export const REASON_MAX = 1000;
+export const ReasonSchema = z.string().trim().min(1, "type a reason").max(REASON_MAX);
 const Description = z.string().max(LIMITS.descriptionMax).nullable();
 
 /**
@@ -38,6 +50,9 @@ const Description = z.string().max(LIMITS.descriptionMax).nullable();
  * rank until it is moved.
  * `flow`: the task's FLOWCHART (its steps); `follow`: where the user is when
  * following it step by step. Missing/null = none / at the start.
+ * `mode`: sync or async (see TaskModeSchema). Missing/null = sync.
+ * `reasonLogId`: this card is a REMINDER to give the reason for the
+ * deviation of that log; it goes away once the reason is saved.
  */
 export const TaskSchema = z.strictObject({
   id: IdSchema,
@@ -49,6 +64,8 @@ export const TaskSchema = z.strictObject({
   folderTop: z.boolean().nullish(),
   flow: FlowSchema.nullish(),
   follow: FlowFollowSchema.nullish(),
+  mode: TaskModeSchema.nullish(),
+  reasonLogId: IdSchema.nullish(),
 });
 export type Task = z.infer<typeof TaskSchema>;
 
@@ -94,6 +111,9 @@ const EpochMs = z.int().min(0).max(2 ** 48 - 1);
  * `ownRank`: the card left its ranked folder's group (dragged out of it):
  * its own rank (typed, else its position) wins over the folder's, until it
  * is dragged back among that folder's cards. Missing/null = false.
+ * `rowId`: ASYNC tasks can share one ROW (one rank) of the list: the cards
+ * next to each other in list order with the same `rowId` are one row.
+ * Missing/null = a row of its own (every SYNC task is always alone).
  */
 export const PlacementSchema = z.strictObject({
   taskId: IdSchema,
@@ -101,6 +121,7 @@ export const PlacementSchema = z.strictObject({
   queuedAt: EpochMs.nullish(),
   userRank: z.int().min(1).max(MAX_PRIORITY_RANK).nullish(),
   ownRank: z.boolean().nullish(),
+  rowId: IdSchema.nullish(),
 });
 export type Placement = z.infer<typeof PlacementSchema>;
 
@@ -122,6 +143,11 @@ export type LogSource = z.infer<typeof LogSourceSchema>;
  * `focus` / `deviation` are the scores older versions stored on TIMER ✓.
  * New logs leave them null: deviation is worked out from the priority
  * history, focus per clock hour.
+ *
+ * `mode`: the task's mode (sync / async) WHEN IT WAS LOGGED, frozen: turning
+ * the task async later never changes the focus of past hours. Missing/null
+ * = sync. `reason`: why the log deviated from the priority order (typed
+ * after logging). Missing/null = none given.
  */
 export const LogEntrySchema = z.strictObject({
   id: IdSchema,
@@ -132,6 +158,8 @@ export const LogEntrySchema = z.strictObject({
   deviation: Percent,
   startMs: EpochMs.nullish(),
   source: LogSourceSchema.nullish(),
+  mode: TaskModeSchema.nullish(),
+  reason: ReasonSchema.nullish(),
 });
 export type LogEntry = z.infer<typeof LogEntrySchema>;
 

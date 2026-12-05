@@ -6,7 +6,7 @@
  * ISOLATION RULE: every method that reads or writes user data takes `userId`
  * as its first argument. There is no way to call a repository "for all users".
  */
-import type { Day, Flow, FlowFollow, Folder, LogEntry, Placement, HiddenActivity, PrioritySlot, PrioritySnapshot, Task, TaskPatch } from "@pm/shared";
+import type { Day, Flow, FlowFollow, Folder, LogEntry, Placement, HiddenActivity, PrioritySlot, PrioritySnapshot, Task, TaskMode, TaskPatch } from "@pm/shared";
 
 export interface UserRecord {
   id: string;
@@ -54,6 +54,8 @@ export interface TaskRepository {
   setFlow(userId: string, id: string, flow: Flow | null): Promise<void>;
   /** Where the user is when following it (null = at the start). */
   setFollow(userId: string, id: string, follow: FlowFollow | null): Promise<void>;
+  /** Sync or async. */
+  setMode(userId: string, id: string, mode: TaskMode): Promise<void>;
   delete(userId: string, id: string): Promise<void>;
 }
 
@@ -82,6 +84,8 @@ export interface PlacementRepository {
   setQueuedAt(userId: string, taskId: string, queuedAt: number | null): Promise<void>;
   setUserRank(userId: string, taskId: string, userRank: number | null): Promise<void>;
   setOwnRank(userId: string, taskId: string, ownRank: boolean): Promise<void>;
+  /** The PRIORITY row the card shares with other async cards (null = its own). */
+  setRowId(userId: string, taskId: string, rowId: string | null): Promise<void>;
   /** Erase every typed card rank; returns the task ids that had one. */
   clearUserRanks(userId: string): Promise<string[]>;
   delete(userId: string, taskId: string): Promise<void>;
@@ -92,6 +96,8 @@ export interface LogRepository {
   getMany(userId: string, ids: readonly string[]): Promise<LogEntry[]>;
   listAll(userId: string): Promise<LogEntry[]>;
   insert(userId: string, entry: LogEntry): Promise<void>;
+  /** Why the log deviated (null = none). */
+  setReason(userId: string, id: string, reason: string | null): Promise<void>;
   delete(userId: string, id: string): Promise<void>;
   /** Logs of `day` that have a start time (placed on the clock). */
   listTimedForDay(userId: string, day: Day): Promise<LogEntry[]>;

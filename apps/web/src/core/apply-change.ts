@@ -75,6 +75,21 @@ export async function applyChangeLocally(tx: LocalTx, change: Change): Promise<v
       if (p) await tx.putPlacement({ ...p, ownRank: change.ownRank });
       return;
     }
+    case "setTaskMode": {
+      const task = await tx.getTask(change.taskId);
+      if (task) await tx.putTask({ ...task, mode: change.mode });
+      return;
+    }
+    case "setTaskRow": {
+      const p = await tx.getPlacement(change.taskId);
+      if (p) await tx.putPlacement({ ...p, rowId: change.rowId });
+      return;
+    }
+    case "setLogReason": {
+      const log = await tx.getLog(change.logId);
+      if (log) await tx.putLog({ ...log, reason: change.reason });
+      return;
+    }
     case "saveSlot":
       await tx.putSlot(change.slot);
       return;

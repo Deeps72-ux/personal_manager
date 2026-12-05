@@ -117,6 +117,11 @@ describe("migration 005", () => {
     db.exec("DROP TABLE folders");
     db.exec("DROP TABLE hidden_activities");
     db.exec("DROP TABLE priority_slots");
+    db.exec("ALTER TABLE tasks DROP COLUMN mode");
+    db.exec("ALTER TABLE tasks DROP COLUMN reason_log_id");
+    db.exec("ALTER TABLE placements DROP COLUMN row_id");
+    db.exec("ALTER TABLE log_entries DROP COLUMN mode");
+    db.exec("ALTER TABLE log_entries DROP COLUMN reason");
     db.exec("ALTER TABLE placements DROP COLUMN own_rank");
     db.exec("ALTER TABLE placements DROP COLUMN user_rank");
     db.exec("ALTER TABLE priority_history DROP COLUMN folder_ids");

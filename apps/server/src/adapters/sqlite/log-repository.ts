@@ -12,6 +12,9 @@ const toLog = (r: Row): LogEntry => ({
   deviation: r.deviation === null || r.deviation === undefined ? null : Number(r.deviation),
   startMs: r.start_ms === null || r.start_ms === undefined ? null : Number(r.start_ms),
   source: (r.source as LogEntry["source"]) ?? null,
+  // Left out when not set, so devices on an older version still accept the row.
+  ...(typeof r.mode === "string" ? { mode: r.mode as NonNullable<LogEntry["mode"]> } : {}),
+  ...(typeof r.reason === "string" ? { reason: r.reason } : {}),
 });
 
 export class SqliteLogRepository implements LogRepository {
@@ -43,8 +46,8 @@ export class SqliteLogRepository implements LogRepository {
   async insert(userId: string, e: LogEntry) {
     this.db
       .prepare(
-        `INSERT INTO log_entries (user_id, id, day, seconds, task_title, focus, deviation, start_ms, source)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO log_entries (user_id, id, day, seconds, task_title, focus, deviation, start_ms, source, mode, reason)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         userId,
@@ -56,7 +59,13 @@ export class SqliteLogRepository implements LogRepository {
         e.deviation ?? null,
         e.startMs ?? null,
         e.source ?? null,
+        e.mode ?? null,
+        e.reason ?? null,
       );
+  }
+
+  async setReason(userId: string, id: string, reason: string | null) {
+    this.db.prepare("UPDATE log_entries SET reason = ? WHERE user_id = ? AND id = ?").run(reason, userId, id);
   }
 
   async delete(userId: string, id: string) {

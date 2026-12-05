@@ -84,6 +84,7 @@ export class DexieStore implements LocalStore, SessionStore {
       putFolder: async (f) => void (await db.folders.put(f)),
       deleteFolder: (id) => db.folders.delete(id),
       listFolders: () => db.folders.toArray(),
+      getLog: (id) => db.logs.get(id),
       putLog: async (l) => void (await db.logs.put(l)),
       deleteLog: (id) => db.logs.delete(id),
       deleteLogsBefore: async (day) => void (await db.logs.where("day").below(day).delete()),
@@ -126,6 +127,9 @@ export class DexieStore implements LocalStore, SessionStore {
   }
   listLogsForDay(day: Day) {
     return this.db.logs.where("day").equals(day).sortBy("id");
+  }
+  getLog(id: string) {
+    return this.db.logs.get(id);
   }
   async listLogsBetween(from: Day, to: Day) {
     const rows = await this.db.logs.where("day").between(from, to, true, true).toArray();
