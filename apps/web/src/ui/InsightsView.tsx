@@ -401,6 +401,11 @@ function Chart({ title, note, points, view, setView, hover, onHover, hueOf, thre
 
   const hovered = inView.find((m) => m.key === hover);
   const clipId = `clip-${title}`;
+  const goodId = `good-${title}`;
+  // The good zone glows strongest at its best end (focus: 100%, deviation: 0%)
+  // and fades toward the red line.
+  const goodAtBottom = good?.from === 0;
+  const goodH = good ? y(good.from) - y(good.to) : 0;
 
   return (
     <figure className="chart" ref={ref}>
@@ -413,16 +418,33 @@ function Chart({ title, note, points, view, setView, hover, onHover, hueOf, thre
           <clipPath id={clipId}>
             <rect x={PAD.left} y={0} width={plotW} height={H} />
           </clipPath>
+          <linearGradient id={goodId} x1="0" x2="0" y1={goodAtBottom ? "1" : "0"} y2={goodAtBottom ? "0" : "1"}>
+            <stop className="good-stop-best" offset="0" />
+            <stop className="good-stop-edge" offset="1" />
+          </linearGradient>
         </defs>
         {good && good.to > good.from && (
-          <rect
-            className="good-zone"
-            aria-label={`Acceptable ${formatPercent(good.from)}–${formatPercent(good.to)}`}
-            x={PAD.left}
-            width={plotW}
-            y={y(good.to)}
-            height={y(good.from) - y(good.to)}
-          />
+          <g className="good">
+            <rect
+              className="good-zone"
+              aria-label={`Acceptable ${formatPercent(good.from)}–${formatPercent(good.to)}`}
+              x={PAD.left}
+              width={plotW}
+              y={y(good.to)}
+              height={goodH}
+              fill={`url(#${goodId})`}
+            />
+            {goodH >= 18 && (
+              <text
+                className="good-label"
+                x={PAD.left + 6}
+                y={goodAtBottom ? y(good.to) : y(good.from)}
+                dy={goodAtBottom ? "1.25em" : "-0.55em"}
+              >
+                ✓ good zone
+              </text>
+            )}
+          </g>
         )}
         {Y_TICKS.map((v) => (
           <g key={v}>

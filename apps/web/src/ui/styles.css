@@ -1032,8 +1032,40 @@ textarea {
   stroke-width: 1;
   stroke-dasharray: 3 3;
 }
-.chart .good-zone {
-  fill: hsl(140 60% 50% / 0.12);
+/* Good zone: an emerald glow, brightest at the best end, fading to the red line. */
+.chart {
+  --good: #10b981;
+  --good-best: 0.32;
+  --good-edge: 0.06;
+  --good-text: #047857;
+}
+:root[data-theme="dark"] .chart {
+  --good: #34d399;
+  --good-best: 0.38;
+  --good-edge: 0.06;
+  --good-text: #6ee7b7;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .chart {
+    --good: #34d399;
+    --good-best: 0.38;
+    --good-edge: 0.06;
+    --good-text: #6ee7b7;
+  }
+}
+.chart .good-stop-best {
+  stop-color: var(--good);
+  stop-opacity: var(--good-best);
+}
+.chart .good-stop-edge {
+  stop-color: var(--good);
+  stop-opacity: var(--good-edge);
+}
+.chart .good-label {
+  fill: var(--good-text);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
 }
 .chart .threshold-line {
   stroke: var(--danger);
