@@ -13,6 +13,7 @@ import {
   type PlanList,
   type PrioritySlot,
   type PrioritySnapshot,
+  type TaskMode,
 } from "@pm/shared";
 
 /**
@@ -35,6 +36,8 @@ export interface PriorityPeriod {
   /** What each title was: a task (its id) or a FOLDER block (its id); null = unknown (older lists). */
   taskIds: readonly (string | null)[] | null;
   folderIds: readonly (string | null)[] | null;
+  /** Each task's sync/async mode when confirmed (null: a folder); null = not saved (older lists, scheduled slots). */
+  modes: readonly (TaskMode | null)[] | null;
   /** The slot it belongs to (slot, back, scheduled). */
   slotId: string | null;
 }
@@ -70,6 +73,7 @@ export function priorityPeriods(
       ranks: ranksOf(e.titles, e.ranks),
       taskIds: e.taskIds ?? null,
       folderIds: e.folderIds ?? null,
+      modes: e.modes ?? null,
       slotId: kind === "slot" ? e.id! : kind === "back" ? (endOf(e.at)?.id ?? null) : null,
     });
   });
@@ -81,6 +85,7 @@ export function priorityPeriods(
       fromMs: s.startMs,
       toMs: s.endMs,
       ...entriesOrder(s.list.entries),
+      modes: null,
       slotId: s.id,
     });
   }

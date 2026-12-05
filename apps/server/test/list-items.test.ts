@@ -68,4 +68,12 @@ describe("list item ops", () => {
     await c.useCases.push.execute(userId, [ch({ op: "recordPriority", snapshot })]);
     expect((await c.useCases.pull.execute(userId, 0)).upserts.priorityHistory).toEqual([snapshot]);
   });
+
+  it("a snapshot's sync/async modes are stored and come back as they were", async () => {
+    const c = testContainer();
+    const { userId } = await newUser(c);
+    const snapshot = { id: uuidv7(), at: 10, titles: ["Work", "A", "B"], ranks: [1, 2, 2], taskIds: [null, "a", "b"], folderIds: ["w", null, null], modes: [null, "async", "async"] as ("sync" | "async" | null)[], confirmed: true };
+    await c.useCases.push.execute(userId, [ch({ op: "recordPriority", snapshot })]);
+    expect((await c.useCases.pull.execute(userId, 0)).upserts.priorityHistory).toEqual([snapshot]);
+  });
 });

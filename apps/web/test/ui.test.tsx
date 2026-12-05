@@ -472,7 +472,8 @@ describe("PWA UI", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     await user.dblClick(items[0]!);
     let dialog = within(screen.getByRole("dialog", { name: "Priority card 1" }));
-    expect(dialog.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["#1A", "#2B", "#3C"]);
+    // Each task with its sync/async mode as it was when confirmed.
+    expect(dialog.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["#1Async", "#2Bsync", "#3Csync"]);
     await user.click(dialog.getByRole("button", { name: "Restore as current" }));
     await user.click(dialog.getByRole("button", { name: "Restore" }));
     await screen.findByText(/Restored as your current list/);

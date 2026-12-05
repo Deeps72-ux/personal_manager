@@ -78,4 +78,26 @@ describe("DayPriority (Calendar → Priority)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Live task" }));
     expect(opened).toEqual([soft.id, live.id]);
   });
+
+  it("each task shows sync/async: saved with newer lists; older lists tag only shared ranks as async", async () => {
+    const store = new MemoryStore();
+    await store.write(async (tx) => {
+      // An older list (no modes): B and C shared rank 2, an async row; A alone is unknown.
+      await tx.putSnapshot({ id: uuidv7(at(8)), at: at(8), titles: ["A", "B", "C"], ranks: [1, 2, 2], confirmed: true });
+      // A newer list: modes saved.
+      await tx.putSnapshot({ id: uuidv7(at(10)), at: at(10), titles: ["A", "B"], ranks: [1, 2], taskIds: [uuidv7(7), uuidv7(8)], folderIds: [null, null], modes: ["sync", "async"], confirmed: true });
+    });
+    render(
+      <ServicesProvider value={{ store } as unknown as Services}>
+        <DayPriority day={DAY} />
+      </ServicesProvider>,
+    );
+    await act(async () => undefined);
+    const tags = () => [...document.querySelectorAll(".period-list li")].map((li) => li.querySelector(".period-mode")?.textContent ?? "-");
+    fireEvent.doubleClick(screen.getAllByRole("button", { name: /^Priority card 1, / })[0]!);
+    expect(tags()).toEqual(["-", "async", "async"]);
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    fireEvent.doubleClick(screen.getAllByRole("button", { name: /^Priority card 2, / })[0]!);
+    expect(tags()).toEqual(["sync", "async"]);
+  });
 });

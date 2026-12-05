@@ -2324,6 +2324,17 @@ textarea {
 .period-gone {
   font-size: 0.78rem;
 }
+.period-mode {
+  padding: 0.05rem 0.45rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+.period-mode.async {
+  border-style: dashed;
+  color: var(--text);
+}
 .period-actions {
   flex-wrap: wrap;
 }

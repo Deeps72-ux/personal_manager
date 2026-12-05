@@ -216,6 +216,10 @@ export type TaskPatch = z.infer<typeof TaskPatchSchema>;
  * (its task id) or a FOLDER block (its folder id; a log of any task inside
  * that folder counts as its rank). Missing/null = an older snapshot: every
  * title is a task, matched by title.
+ *
+ * `modes`: each task's sync/async mode when the list was confirmed, FROZEN
+ * like a log's (null for a folder block). Missing/null = an older snapshot:
+ * tasks sharing a rank were an async row; a task alone is unknown.
  */
 export const PrioritySnapshotSchema = z
   .strictObject({
@@ -226,10 +230,12 @@ export const PrioritySnapshotSchema = z
     ranks: z.array(z.int().min(1).max(MAX_PRIORITY_RANK)).max(2000).nullish(),
     taskIds: z.array(IdSchema.nullable()).max(2000).nullish(),
     folderIds: z.array(IdSchema.nullable()).max(2000).nullish(),
+    modes: z.array(TaskModeSchema.nullable()).max(2000).nullish(),
   })
   .refine((s) => !s.ranks || s.ranks.length === s.titles.length, "ranks must match titles")
   .refine((s) => !s.taskIds || s.taskIds.length === s.titles.length, "taskIds must match titles")
-  .refine((s) => !s.folderIds || s.folderIds.length === s.titles.length, "folderIds must match titles");
+  .refine((s) => !s.folderIds || s.folderIds.length === s.titles.length, "folderIds must match titles")
+  .refine((s) => !s.modes || s.modes.length === s.titles.length, "modes must match titles");
 export type PrioritySnapshot = z.infer<typeof PrioritySnapshotSchema>;
 
 /**

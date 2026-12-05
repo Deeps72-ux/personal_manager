@@ -158,6 +158,7 @@ export interface PriorityAt {
   confirmed?: boolean | null | undefined;
   taskIds?: readonly (string | null)[] | null | undefined;
   folderIds?: readonly (string | null)[] | null | undefined;
+  modes?: readonly (TaskMode | null)[] | null | undefined;
 }
 
 /**
@@ -221,6 +222,7 @@ export function effectiveHistory(history: readonly PriorityAt[], slots: readonly
         ranks: list.ranks ?? null,
         taskIds: list.taskIds ?? null,
         folderIds: list.folderIds ?? null,
+        modes: base?.modes ?? null,
         confirmed: true,
       },
       order: 1,
@@ -238,6 +240,7 @@ export function effectiveHistory(history: readonly PriorityAt[], slots: readonly
         ranks: before?.ranks ?? null,
         taskIds: before?.taskIds ?? null,
         folderIds: before?.folderIds ?? null,
+        modes: before?.modes ?? null,
         confirmed: true,
       },
       order: 0,

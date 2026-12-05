@@ -152,3 +152,20 @@ describe("the REASON for a deviation", () => {
     expect(await app.logs.setReason(r.entry.id, "late")).toEqual({ ok: false, error: "That log was deleted" });
   });
 });
+
+describe("confirmed lists remember sync/async", () => {
+  it("✓ freezes each task's mode into the snapshot; changing the mode later does not change it", async () => {
+    const app = setup();
+    const a = await app.raw.create({ title: "A" });
+    const b = await app.raw.create({ title: "B" });
+    await app.priority.addToList({ kind: "task", id: b.id });
+    await app.priority.addToList({ kind: "task", id: a.id });
+    await app.priority.setMode(a.id, "async");
+    await app.priority.confirm(at(7));
+    const [snap] = await app.store.listHistory();
+    expect(snap!.titles).toEqual(["A", "B"]);
+    expect(snap!.modes).toEqual(["async", "sync"]);
+    await app.priority.setMode(a.id, "sync");
+    expect((await app.store.listHistory())[0]!.modes).toEqual(["async", "sync"]);
+  });
+});

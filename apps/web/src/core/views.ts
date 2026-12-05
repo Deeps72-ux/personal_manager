@@ -236,13 +236,15 @@ export function pickOrder(tasks: readonly Task[], placements: readonly Placement
 
 /**
  * What the confirm icon snapshots: the visible list's titles, best first,
- * their ranks, and what each one is (a task, or a FOLDER block).
+ * their ranks, what each one is (a task, or a FOLDER block), and each
+ * task's sync/async mode at that moment (null for a folder block).
  */
 export interface ScoringOrder {
   titles: string[];
   ranks: number[];
   taskIds: (string | null)[];
   folderIds: (string | null)[];
+  modes: (TaskMode | null)[];
 }
 
 export function scoringOrder(cards: readonly RankedCard[]): ScoringOrder {
@@ -251,6 +253,7 @@ export function scoringOrder(cards: readonly RankedCard[]): ScoringOrder {
     ranks: cards.map((c) => c.rank),
     taskIds: cards.map((c) => (c.kind === "task" ? c.id : null)),
     folderIds: cards.map((c) => (c.kind === "folder" ? c.id : null)),
+    modes: cards.map((c) => (c.kind === "task" ? modeOf(c.task) : null)),
   };
 }
 

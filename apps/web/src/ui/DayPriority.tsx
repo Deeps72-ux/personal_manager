@@ -1,5 +1,5 @@
 import { useContext, useEffect, useMemo, useState, type CSSProperties, type KeyboardEvent } from "react";
-import { activityKey, dayBounds, type Day, type Folder, type PlanList, type PrioritySlot, type PrioritySnapshot, type Task } from "@pm/shared";
+import { activityKey, dayBounds, type Day, type Folder, type PlanList, type PrioritySlot, type PrioritySnapshot, type Task, type TaskMode } from "@pm/shared";
 import { periodList, periodsForDay, priorityPeriods, type DayPeriod, type PriorityPeriod } from "../core/periods.ts";
 import { pad2 } from "../core/views.ts";
 import { useActivityHue } from "./colors.ts";
@@ -177,7 +177,8 @@ function BarBlock({ kind, style, label, onOpen }: { kind: string; style: CSSProp
 /**
  * One past list: its time and every item with its rank; restore it or
  * schedule it again. Each task that is still kept (live or soft-deleted)
- * opens its task window; one gone for good shows "removed".
+ * opens its task window; one gone for good shows "removed". Each task shows
+ * whether it was sync or async then (when known).
  */
 function PeriodDetail({
   period: p,
@@ -215,6 +216,16 @@ function PeriodDetail({
     if (p.taskIds) return undefined;
     const k = activityKey(p.titles[i]!);
     return data.tasks.find((t) => activityKey(t.title) === k) ?? data.allTasks.find((t) => activityKey(t.title) === k);
+  };
+  /**
+   * Sync/async as it was: saved with the list (newer lists), or, for an
+   * older list, "async" where tasks shared a rank (an async row); a task
+   * alone in an older list gets no tag.
+   */
+  const modeAt = (i: number): TaskMode | null => {
+    if (isFolder(i)) return null;
+    if (p.modes) return p.modes[i] ?? null;
+    return p.ranks.filter((r) => r === p.ranks[i]).length > 1 ? "async" : null;
   };
   const when =
     p.toMs === null ? `${longWhen(p.fromMs)} – now` : `${longWhen(p.fromMs)} – ${new Date(p.toMs).toDateString() === new Date(p.fromMs).toDateString() ? clock(p.toMs) : longWhen(p.toMs)}`;
@@ -281,6 +292,7 @@ function PeriodDetail({
                 )}
                 {deleted && <span className="muted period-gone">deleted</span>}
                 {!task && <span className="muted period-gone">removed</span>}
+                {modeAt(i) && <span className={`period-mode ${modeAt(i)}`}>{modeAt(i)}</span>}
               </li>
             );
           })}
